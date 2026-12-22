@@ -1,0 +1,270 @@
+// SPDX-License-Identifier: MIT
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import { Device, loadCore } from "../device.js";
+import { ROWS, Round, summarise } from "../tasks.js";
+
+const ROOM = { width: 1100, height: 700 };
+const core = await loadCore(readFileSync(new URL("../../build/laptop/core.wasm", import.meta.url)));
+
+// Where to point for the task in hand.
+function aim(task) {
+  if (!task.list) return { x: task.x, y: task.y };
+  return { x: task.list.x + 50, y: task.list.y + (task.list.row + 0.5) * task.size - task.list.offset };
+}
+
+class Hand {
+  constructor(round) {
+    this.round = round;
+    this.ms = 0;
+  }
+  do(type, at, extra = {}, wait = 100) {
+    this.ms += wait;
+    this.round.handle({ type, ms: this.ms, ...at, ...extra });
+  }
+  click(at, button = "left", slip = 0) {
+    this.do("down", at, { button });
+    this.do("up", { x: at.x + slip, y: at.y }, { button });
+  }
+  // Does the task in hand without a mistake.
+  finish() {
+    const { task } = this.round;
+
+    if (task.kind === "drag") {
+      this.do("down", task, { button: "left" });
+      this.do("move", task.goal);
+      this.do("up", task.goal, { button: "left" });
+    } else {
+      if (task.list) this.do("scroll", aim(task), { pixels: (task.list.row - 3) * task.size - task.list.offset });
+      this.click(aim(task), task.kind === "right" ? "right" : "left");
+    }
+  }
+  reach(kind) {
+    while (this.round.task.kind !== kind) this.finish();
+  }
+}
+
+test("a perfect round has 20 tasks and no mistakes", () => {
+  const round = new Round({ ...ROOM, seed: 4 });
+  const hand = new Hand(round);
+
+  for (let i = 0; i < 20; i++) hand.finish();
+  assert.ok(round.done);
+  const { times, ...rest } = summarise(round.results);
+  assert.deepEqual(rest, { misses: 0, repeats: 0, drops: 0, slip: 0, skipped: 0, done: 20 });
+  assert.deepEqual(times, { click: 200, right: 200, drag: 300, scroll: 300 });
+});
+
+test("everything fits and starts out of reach, in any window", () => {
+  for (const [width, height] of [[1100, 700], [700, 500], [2400, 1300]]) {
+    for (let seed = 1; seed <= 40; seed++) {
+      const round = new Round({ width, height, seed });
+      const hand = new Hand(round);
+
+      while (!round.done) {
+        const { task } = round;
+
+        for (const at of [task, task.goal].filter((one) => one?.x)) {
+          assert.ok(at.x >= 48 && at.x <= width - 48 && at.y >= 48 && at.y <= height - 48);
+        }
+        if (task.goal) assert.ok(Math.hypot(task.goal.x - task.x, task.goal.y - task.y) > 100);
+        else if (!task.list) assert.ok(task.score.distance > 100);
+        if (task.list) {
+          const { y } = aim(task);
+          assert.ok(y < task.list.y || y > task.list.y + task.list.height);
+          assert.match(task.say, y < task.list.y ? /^Scroll up / : /^Scroll down /);
+          assert.ok(task.list.row >= 0 && task.list.row < ROWS);
+        }
+        hand.finish();
+      }
+    }
+  }
+});
+
+test("both ways can get the same places, and other seeds get others", () => {
+  const places = (seed) => {
+    const round = new Round({ ...ROOM, seed });
+    const hand = new Hand(round);
+    const seen = [];
+
+    while (!round.done) {
+      seen.push([round.task.x, round.task.y]);
+      hand.finish();
+    }
+    return seen;
+  };
+  assert.deepEqual(places(5), places(5));
+  assert.notDeepEqual(places(5), places(6));
+});
+
+test("missed, wrong and slipped clicks count as misses", () => {
+  const round = new Round(ROOM);
+  const hand = new Hand(round);
+  const at = aim(round.task);
+
+  hand.click({ x: at.x + 33, y: at.y });
+  hand.click(at, "right");
+  hand.click(at, "left", 40);
+  assert.equal(round.results.length, 0);
+  hand.click(at, "left", 5);
+  assert.deepEqual(round.results[0], {
+    kind: "click", size: 64, distance: round.results[0].distance,
+    misses: 3, repeats: 0, drops: 0, slip: 40, time: 700,
+  });
+});
+
+test("a second click straight after is a repeat, and a later one is a miss", () => {
+  const round = new Round(ROOM);
+  const hand = new Hand(round);
+  const first = aim(round.task);
+
+  hand.click(first);
+  hand.click(first);
+  assert.equal(round.results[0].repeats, 1);
+  assert.equal(round.task.score.misses, 0);
+  hand.do("move", first, {}, 500);
+  hand.click(first);
+  assert.equal(round.results[0].repeats, 1);
+  assert.equal(round.task.score.misses, 1);
+});
+
+test("a dropped box stays where it fell and can be picked up again", () => {
+  const round = new Round(ROOM);
+  const hand = new Hand(round);
+
+  hand.reach("drag");
+  const { task } = round;
+  const middle = { x: 550, y: 350 };
+  hand.do("down", { x: task.x + 10, y: task.y - 12 }, { button: "left" });
+  hand.do("move", { x: middle.x + 10, y: middle.y - 12 });
+  hand.do("up", { x: 0, y: 0 }, { button: "right" }); // still held by the left
+  assert.equal(task.score.drops, 0);
+  hand.do("up", { x: middle.x + 10, y: middle.y - 12 }, { button: "left" });
+  assert.deepEqual([task.x, task.y, task.score.drops], [550, 350, 1]);
+  hand.do("move", { x: 20, y: 20 });
+  assert.equal(task.x, 550);
+
+  /* 16 pixels off is near enough, and 17 is not. */
+  hand.do("down", task, { button: "left" });
+  hand.do("move", { x: task.goal.x + 17, y: task.goal.y });
+  hand.do("up", task, { button: "left" });
+  assert.equal(task.score.drops, 2);
+  hand.do("down", task, { button: "left" });
+  hand.do("move", { x: task.goal.x - 16, y: task.goal.y + 16 });
+  hand.do("up", task, { button: "left" });
+  assert.equal(round.results.at(-1), task.score);
+});
+
+test("the list stops at its ends, and only the orange row counts", () => {
+  const round = new Round(ROOM);
+  const hand = new Hand(round);
+
+  hand.reach("scroll");
+  const { list, size, score } = round.task;
+  hand.do("scroll", {}, { pixels: -99999 });
+  assert.equal(list.offset, 0);
+  hand.do("scroll", {}, { pixels: 99999 });
+  assert.equal(list.offset, ROWS * size - list.height);
+  hand.do("scroll", {}, { pixels: (list.row - 3) * size - list.offset });
+  const at = aim(round.task);
+  hand.click({ x: at.x, y: at.y + size }, "left");
+  hand.click({ x: at.x, y: at.y - size }, "left");
+  assert.equal(score.misses, 2);
+  hand.click(at);
+  assert.equal(round.results.at(-1), score);
+});
+
+test("skipping moves on and is kept apart from the times", () => {
+  const round = new Round(ROOM);
+  const hand = new Hand(round);
+
+  round.skip(5000);
+  hand.ms = 5000;
+  while (!round.done) hand.finish();
+  const sum = summarise(round.results);
+  assert.deepEqual([sum.skipped, sum.done, sum.times.click], [1, 19, 200]);
+
+  const none = new Round(ROOM);
+  for (let i = 1; i <= 20; i++) none.skip(i);
+  assert.ok(none.done);
+  assert.equal(summarise(none.results).times.right, null);
+});
+
+test("practice goes round for ever", () => {
+  const round = new Round({ ...ROOM, practice: true });
+  const hand = new Hand(round);
+  const kinds = [];
+
+  for (let i = 0; i < 12; i++) {
+    kinds.push(round.task.kind);
+    hand.finish();
+  }
+  assert.equal(kinds.join(" "), "click right drag scroll ".repeat(3).trim());
+});
+
+// A made-up person who looks where the pointer is and moves towards the task,
+// using the switches and a mouse that shakes.
+function person(settings, shake) {
+  const round = new Round({ ...ROOM, seed: 2 });
+  const device = new Device(core, settings);
+  let x = 550, y = 350, held = null, calm = 0, wait = 0, down = false, dragging = false, shaken = 0;
+  let seen = { x, y };
+
+  for (let ms = 1; ms < 400000 && !round.done; ms++) {
+    const { task } = round;
+    const goal = dragging ? { x: x + task.goal.x - task.x, y: y + task.goal.y - task.y } : aim(task);
+    const hidden = task.list && (goal.y < task.list.y + 10 || goal.y > task.list.y + task.list.height - 10);
+    const to = Math.round(4 * shake * Math.sin(ms / 1000 * 2 * Math.PI * 6)) / 4;
+
+    device.input(ms, "move", to - shaken, 0);
+    shaken = to;
+    if (ms % 150 === 0) seen = { x, y };
+    wait -= 1;
+    if (hidden) {
+      if (ms % 100 === 0) device.input(ms, "wheel", goal.y < task.list.y + 10 ? 0.5 : -0.5);
+    } else if (wait <= 0) {
+      const across = goal.x - seen.x, along = goal.y - seen.y;
+      const far = Math.hypot(across, along);
+
+      if (far > 4 && ms % 10 === 0) device.input(ms, "move", across * 0.03, along * 0.03);
+      calm = Math.hypot(goal.x - x, goal.y - y) < 12 ? calm + 1 : 0;
+      if (calm > 250) {
+        const name = task.kind === "right" ? "switch2" : "switch1";
+
+        calm = 0;
+        if (held) {
+          device.input(ms, held, false);
+          held = null;
+          wait = 500;
+        } else {
+          device.input(ms, name, true);
+          if (task.kind === "drag") held = name;
+          else device.input(ms + 120, name, false);
+          wait = task.kind === "drag" ? 60 : 500;
+        }
+      }
+    }
+    for (const event of device.run(ms)) {
+      if (event.type === "move") {
+        x = Math.max(0, Math.min(ROOM.width - 1, x + event.dx));
+        y = Math.max(0, Math.min(ROOM.height - 1, y + event.dy));
+      }
+      if (event.button === "left") down = event.type === "down";
+      round.handle({ ...event, x, y, pixels: -(event.steps ?? 0) * 100 });
+    }
+    dragging = down && round.task?.kind === "drag" && !!round.task.pressed;
+  }
+  return round;
+}
+
+test("a made-up person can finish a round through the real core", () => {
+  const settings = { speed: 0.5, steady: 0, holdStill: 0, mouseButtons: true, dragLock: false };
+  const calm = person(settings, 0);
+  assert.ok(calm.done);
+  assert.equal(summarise(calm.results).misses, 0);
+
+  const shaky = person({ ...settings, steady: 1 }, 40);
+  assert.ok(shaky.done);
+  assert.equal(summarise(shaky.results).slip, 0);
+});

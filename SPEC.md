@@ -69,6 +69,15 @@ Clicks made by the device itself (6 and 7) hold the button for 50 ms, and freeze
 - To the computer it is a standard mouse with two buttons, a wheel, 16-bit X and Y, and a 1 ms report interval. With Steady off, it adds at most 10 ms of delay to movement. A click and movement never share a report. If the computer is slow to ask, clicks wait in order and movement adds up.
 - Get our own USB number before anyone outside the project has a unit. 1209:0001 is shared by pid.codes for private testing only.
 
+**Laptop test**
+
+- `laptop/` is the test for step 2. `make -C laptop` builds one web page, `build/laptop-test.html`, with the real `core/` inside it. It opens in Chrome or Edge on any computer. Nothing is installed, and nothing is sent anywhere.
+- It only works inside that page. It shows whether the rules suit someone's hand, not whether they would use it all day.
+- The page takes over the mouse, reads its movement with the computer's acceleration off, and draws its own pointer. Other browsers may not turn acceleration off, and the page says so. Three keys stand in for the switches. They can be changed to whatever a switch adapter sends.
+- A round has 20 tasks: 10 clicks, 3 right-clicks, 4 drags and 3 scrolls. The same tasks can be done with the computer's normal pointer. That is how to compare a plain mouse, SteadyMouse or an AMAneo box.
+- It measures the time for each task, missed clicks, repeated clicks, dropped items, and how far the pointer slipped during a click.
+- Saved results include every movement and press, so a real hand can be replayed through changed rules. Replaying shows what a rule does to a shake or a slip. It can't show how the person would have reacted. Use a letter for each person, never a name.
+
 Commit `e2c2e25` has firmware for the earlier puck, with a sensor driver, report queue and an emulated Pico to test in. Reuse from it what the base or puck needs.
 
 ## Hardware
@@ -94,7 +103,7 @@ Commit `e2c2e25` has firmware for the earlier puck, with a sensor driver, report
 Finish each step before starting the next. Make no circuit board or CAD for a later step.
 
 1. **Core.** Done. `core/` and its tests run on a computer. Every numbered behaviour and failure rule has a test, including the limits. Tests pass with address and undefined-behaviour checks on.
-2. **Laptop test.** Run `core/` on a laptop, between a mouse and the pointer, with keys or a switch adapter as the switches. Two or three people try it with their own mouse, and with a borrowed touchpad and trackball. Compare it with SteadyMouse on Windows, and with an AMAneo box if one can be borrowed. Stop if one of those already does the job. Otherwise this step is done when we know which rules and numbers to change, and have changed them.
+2. **Laptop test.** The page is built and tested, but nobody has tried it yet. Two or three people try it with their own mouse, and with a borrowed touchpad and trackball. Compare it with SteadyMouse on Windows, and with an AMAneo box if one can be borrowed. Stop if one of those already does the job. Otherwise this step is done when we know which rules and numbers to change, and have changed them.
 3. **Base.** One real unit works with at least three different mice on a real computer. Record its measured delay and sleep current here.
 4. **Longer trial.** At least five people each compare the base with their best alternative, over several sessions. Then lend it for two weeks and record how much it is used. Judge each person separately. Go on if some people clearly do better with it and keep using it.
 5. **Puck.** Only if step 4 finds people who need the base but have no mouse, trackball or touchpad they can move.

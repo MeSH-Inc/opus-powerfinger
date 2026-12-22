@@ -1,0 +1,308 @@
+// SPDX-License-Identifier: MIT
+// Uses the finished page in a real browser, with its own empty profile. It is
+// skipped if Chrome isn't there. Set CHROME to use another copy.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { after, before, test } from "node:test";
+import { setTimeout as wait } from "node:timers/promises";
+import { loadCore, replay } from "../device.js";
+
+const CHROME = process.env.CHROME ?? [
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  "/usr/bin/google-chrome",
+].find(existsSync);
+const PAGE = new URL("../../build/laptop-test.html", import.meta.url).href;
+const skip = CHROME ? false : "Chrome isn't installed";
+const limits = { skip, timeout: 45000 };
+
+let chrome, folder, socket, calls = 0;
+const answers = new Map();
+const problems = [];
+
+async function send(method, params = {}) {
+  const id = ++calls;
+  socket.send(JSON.stringify({ id, method, params }));
+  const { error, result } = await new Promise((resolve) => answers.set(id, resolve));
+  if (error) throw new Error(`${method}: ${error.message}`);
+  return result;
+}
+
+async function ask(expression) {
+  const { result, exceptionDetails } = await send("Runtime.evaluate", {
+    expression, awaitPromise: true, returnByValue: true,
+  });
+  if (exceptionDetails) throw new Error(exceptionDetails.exception?.description ?? expression);
+  return result.value;
+}
+
+async function until(expression) {
+  for (let i = 0; i < 200; i++) {
+    const value = await ask(expression);
+    if (value) return value;
+    await wait(10);
+  }
+  throw new Error(`Never happened: ${expression}`);
+}
+
+// The hand: where the real mouse is.
+const mouse = { x: 0, y: 0, buttons: 0 };
+const moveTo = (x, y) => send("Input.dispatchMouseEvent",
+  { type: "mouseMoved", x: mouse.x = x, y: mouse.y = y, buttons: mouse.buttons });
+async function button(type, name = "left") {
+  mouse.buttons = type === "mousePressed" ? (name === "left" ? 1 : 2) : 0;
+  await send("Input.dispatchMouseEvent",
+    { type, x: mouse.x, y: mouse.y, button: name, buttons: mouse.buttons, clickCount: 1 });
+}
+const key = (type, code, letter = "") => send("Input.dispatchKeyEvent",
+  { type, code, key: letter || code, text: type === "keyDown" ? letter : undefined });
+async function click(name) {
+  await button("mousePressed", name);
+  await button("mouseReleased", name);
+}
+async function choose(id) {
+  const at = await ask(`(() => { const one = document.getElementById("${id}"); one.scrollIntoView({block: "nearest"});
+    const box = one.getBoundingClientRect(); return { x: box.x + box.width / 2, y: box.y + box.height / 2 }; })()`);
+  await moveTo(at.x, at.y);
+  await click();
+}
+
+// What is on the screen: the task, and where to point, from the window's corner.
+const look = () => ask(`(() => {
+  const middle = (one) => { const box = one?.getBoundingClientRect(); return box && { x: box.x + box.width / 2, y: box.y + box.height / 2 }; };
+  const all = (name) => [...document.querySelectorAll("#scene " + name)];
+  const say = document.getElementById("say").textContent;
+  // The outline, as the list itself is measured with its hidden rows.
+  const list = document.querySelector("#scene svg") && all("rect").at(-1).getBoundingClientRect();
+  const row = all("text").find((one) => one.textContent === "Click this row");
+  const tip = document.getElementById("pointer").getBoundingClientRect();
+  return {
+    say, count: document.getElementById("count").textContent,
+    goal: say.startsWith("Drag") ? middle(all("rect")[0]) : null,
+    at: say.startsWith("Drag") ? middle(all("rect")[1]) : say.startsWith("Scroll") ? middle(row) : middle(all("circle")[0] ?? all("rect")[0]),
+    list: list && { top: list.top, bottom: list.bottom, first: Number(all("text")[0].textContent.slice(4)) || 1 },
+    tip: { x: tip.x, y: tip.y },
+  };
+})()`);
+
+// Waits for what was just done to show: the next task, or the next picture. A
+// right-click comes only after switch 2 is let go.
+const finished = (count) => until(`document.getElementById("count").textContent !== "${count}"`);
+const redrawn = () => ask("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))");
+
+const table = () => ask(`[...document.querySelectorAll("#results tr")].slice(1).map((row) => [...row.children].map((one) => one.textContent))`);
+
+before(async () => {
+  if (skip) return;
+  folder = mkdtempSync(join(tmpdir(), "powerfinger-"));
+  chrome = spawn(CHROME, ["--headless=new", "--remote-debugging-port=0", `--user-data-dir=${folder}`,
+    "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-sync",
+    "--window-size=1200,800", "about:blank"], { stdio: "ignore" });
+  const file = join(folder, "DevToolsActivePort");
+  for (let i = 0; i < 500 && !existsSync(file); i++) await wait(20);
+  await wait(50);
+  const [port] = readFileSync(file, "utf8").split("\n");
+  const [tab] = (await (await fetch(`http://127.0.0.1:${port}/json/list`)).json()).filter((one) => one.type === "page");
+  socket = new WebSocket(tab.webSocketDebuggerUrl);
+  await new Promise((resolve) => { socket.onopen = resolve; });
+  socket.onmessage = ({ data }) => {
+    const message = JSON.parse(data);
+    if (message.id) {
+      answers.get(message.id)(message);
+      answers.delete(message.id);
+    } else if (message.method === "Runtime.exceptionThrown") {
+      problems.push(message.params.exceptionDetails.exception?.description);
+    } else if (message.method === "Page.javascriptDialogOpening") {
+      send("Page.handleJavaScriptDialog", { accept: true });
+    }
+  };
+  await send("Runtime.enable");
+  await send("Page.enable");
+  await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: folder });
+  await send("Page.navigate", { url: PAGE });
+  await until(`document.querySelector("#results p") !== null`);
+  await send("Page.bringToFront"); // only the front window may take the mouse
+  await until("document.hasFocus()");
+});
+
+after(async () => {
+  if (!chrome) return;
+  socket?.close();
+  chrome.kill("SIGKILL");
+  await new Promise((resolve) => chrome.on("exit", resolve));
+  rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+});
+
+test("a whole round with the normal pointer", limits, async () => {
+  await choose("normal");
+  await choose("notes");
+  await key("keyDown", "KeyN", "n"); // a note, not a skipped task
+  await key("keyUp", "KeyN");
+  let tried = 0;
+  for (let seen = await look(); seen.say !== "Results so far"; seen = await look()) {
+    assert.ok(tried++ < 200, `stuck at ${JSON.stringify(seen)}`);
+    if (seen.list && !(seen.at && seen.at.y > seen.list.top + 24 && seen.at.y < seen.list.bottom - 24)) {
+      await moveTo(600, 400);
+      await send("Input.dispatchMouseEvent", { type: "mouseWheel", x: 600, y: 400, deltaX: 0,
+        deltaY: seen.at ? Math.sign(seen.at.y - seen.list.top - 100) * 50 : seen.list.first < 10 ? 100 : -100 });
+      await redrawn();
+      continue;
+    }
+    await moveTo(seen.at.x, seen.at.y);
+    if (seen.goal) {
+      await button("mousePressed");
+      await moveTo(seen.goal.x, seen.goal.y);
+      await button("mouseReleased");
+    } else {
+      await click(seen.say.startsWith("Right") ? "right" : "left");
+    }
+    await finished(seen.count);
+  }
+  const [row] = await table();
+  assert.deepEqual(row.slice(6), ["0", "0", "0", "0 px", "20 of 20"]);
+  assert.equal(row[1], "Normal pointer, own mouse");
+  assert.deepEqual(problems, []);
+});
+
+// Moves the hand until PowerFinger's own pointer is where it should be.
+async function guide(target) {
+  for (let i = 0; i < 100; i++) {
+    const { tip } = await look();
+    const across = target.x - tip.x, down = target.y - tip.y;
+
+    if (Math.hypot(across, down) < 4) return;
+    await moveTo(mouse.x + Math.round(across), mouse.y + Math.round(down));
+    await wait(40);
+  }
+  throw new Error("The pointer never got there");
+}
+
+test("PowerFinger takes the mouse, and does every task with switches", limits, async () => {
+  await ask(`(() => { const dial = document.querySelector('[data-dial="steady"] input'); dial.value = 0; dial.dispatchEvent(new Event("input")); })()`);
+  await choose("powerfinger");
+  await until(`document.pointerLockElement?.id === "arena"`);
+  assert.equal(await ask(`document.getElementById("warning").textContent`), "");
+
+  const press = async (code) => {
+    await key("keyDown", code, code.slice(-1));
+    await wait(40);
+    await key("keyUp", code);
+  };
+  let tried = 0;
+  for (let seen = await look(); seen.say !== "Results so far"; seen = await look()) {
+    assert.ok(tried++ < 25, `stuck at ${JSON.stringify(seen)}`);
+    if (seen.list) {
+      // Hold switch 2 and slide until the row is there.
+      await key("keyDown", "Digit2", "2");
+      await wait(40);
+      for (let i = 0; i < 100; i++) {
+        seen = await look();
+        if (seen.at && seen.at.y > seen.list.top + 24 && seen.at.y < seen.list.bottom - 24) break;
+        await moveTo(mouse.x, mouse.y + (seen.at ? Math.sign(seen.at.y - seen.list.top - 100) * 25 : seen.list.first < 10 ? 45 : -45));
+        await wait(30);
+      }
+      await key("keyUp", "Digit2");
+      await wait(60);
+      seen = await look();
+    }
+    await guide(seen.at);
+    if (seen.goal) {
+      await key("keyDown", "Digit1", "1");
+      await wait(40);
+      await moveTo(mouse.x + 30, mouse.y); // the first bit only unfreezes it
+      await wait(40);
+      const held = await look();
+      await guide({ x: held.tip.x + seen.goal.x - held.at.x, y: held.tip.y + seen.goal.y - held.at.y });
+      await key("keyUp", "Digit1");
+    } else {
+      await press(seen.say.startsWith("Right") ? "Digit2" : "Digit1");
+    }
+    await finished(seen.count);
+  }
+  const rows = await table();
+  assert.equal(rows.length, 2);
+  assert.deepEqual(rows[1].slice(6), ["0", "0", "0", "0 px", "20 of 20"]);
+  assert.equal(await ask("document.pointerLockElement"), null);
+  assert.deepEqual(problems, []);
+});
+
+test("any key can be a switch, and two switches never share one", limits, async () => {
+  const shown = () => ask(`[...document.querySelectorAll("[data-switch]")].map((one) => one.textContent)`);
+  const change = async (index, code, letter) => {
+    await ask(`document.querySelectorAll("[data-switch]")[${index}].id = "chosen"`);
+    await choose("chosen");
+    assert.equal((await shown())[index], "Press it now");
+    await key("keyDown", code, letter);
+    await key("keyUp", code, letter);
+    await ask(`document.getElementById("chosen").removeAttribute("id")`);
+  };
+  await change(0, "Space", " ");
+  assert.deepEqual(await shown(), ["Key: Space", "Key: 2", "Key: 3"]);
+  await change(0, "Digit2", "2");
+  assert.deepEqual(await shown(), ["Key: 2", "Key: Space", "Key: 3"]);
+  await change(1, "Digit1", "1");
+  await change(0, "Digit1", "1");
+  assert.deepEqual(await shown(), ["Key: 1", "Key: 2", "Key: 3"]);
+});
+
+test("switch 3 holds the pointer, the arrow keys turn dials, and Esc stops", limits, async () => {
+  await wait(1500); // browsers make a page wait before it takes the mouse again
+  await choose("practice");
+  await until(`document.pointerLockElement?.id === "arena"`);
+  const { tip } = await look();
+  await key("keyDown", "Digit3", "3");
+  await wait(40);
+  await moveTo(mouse.x + 200, mouse.y);
+  await wait(60);
+  assert.deepEqual((await look()).tip, tip);
+  await key("keyUp", "Digit3");
+  await wait(400);
+  await moveTo(mouse.x + 50, mouse.y);
+  await wait(60);
+  assert.ok(Math.abs((await look()).tip.x - tip.x - 50) <= 1);
+
+  await key("keyDown", "ArrowUp"); // Speed, from 50 to 100
+  for (let i = 0; i < 9; i++) await key("keyDown", "ArrowUp");
+  await wait(40);
+  await moveTo(mouse.x - 50, mouse.y);
+  await wait(60);
+  assert.ok(Math.abs((await look()).tip.x - tip.x + 150) <= 2);
+
+  await key("keyDown", "Escape");
+  await until(`document.getElementById("say").textContent === "Results so far"`);
+  assert.equal((await table()).length, 2); // practice isn't kept
+  assert.deepEqual(problems, []);
+});
+
+test("skipping the last task ends the round", limits, async () => {
+  await choose("normal");
+  for (let i = 0; i < 20; i++) {
+    await key("keyDown", "KeyN", "n");
+    await key("keyUp", "KeyN");
+  }
+  await until(`document.getElementById("say").textContent === "Results so far"`);
+  assert.equal((await table())[2].at(-1), "0 of 20");
+  assert.deepEqual(problems, []);
+});
+
+test("saved results replay to the same clicks", limits, async () => {
+  await choose("save");
+  let name;
+  for (let i = 0; i < 200 && !name; i++) {
+    await wait(20);
+    name = readdirSync(folder).find((one) => one.startsWith("powerfinger-") && one.endsWith(".json"));
+  }
+  const { runs, notes } = JSON.parse(readFileSync(join(folder, name), "utf8"));
+  assert.deepEqual(runs.map((one) => [one.way, one.person, one.finished]),
+    [["normal", "A", true], ["powerfinger", "A", true], ["normal", "A", true]]);
+  assert.equal(runs[1].acceleration, "off");
+  assert.equal(notes, "n");
+
+  const core = await loadCore(readFileSync(new URL("../../build/laptop/core.wasm", import.meta.url)));
+  const events = replay(core, runs[1].input, runs[1].input.at(-1)[0] + 1000);
+  const presses = (which) => events.filter((one) => one.type === "down" && one.button === which).length;
+  assert.equal(presses("left"), 17);
+  assert.equal(presses("right"), 3);
+});

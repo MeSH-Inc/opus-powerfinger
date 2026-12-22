@@ -1,0 +1,102 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>PowerFinger laptop test</title>
+<style>
+  :root { --ink: #1f2933; --soft: #52606d; --line: #cbd2d9; --blue: #2f6f9f; --orange: #d9641f; }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: grid; grid-template-columns: 320px 1fr; color: var(--ink);
+         font: 16px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #setup { display: grid; grid-template-rows: 1fr auto; min-height: 0; background: #f5f7fa; border-right: 1px solid var(--line); }
+  #options { overflow-y: auto; padding: 12px 20px; }
+  #start { padding: 8px 20px; background: #e4e7eb; border-top: 1px solid var(--line); }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 14px 0 4px; }
+  p { margin: 0 0 8px; }
+  .soft { color: var(--soft); font-size: 14px; }
+  .pair { display: flex; justify-content: space-between; gap: 12px; align-items: center; margin: 6px 0; }
+  .dial { display: grid; grid-template-columns: 1fr auto; margin: 10px 0; padding-left: 8px; border-left: 3px solid transparent; }
+  .dial.chosen { border-color: var(--orange); }
+  .dial input { grid-column: 1 / 3; width: 100%; accent-color: var(--blue); }
+  input[type="text"], textarea { font: inherit; width: 100%; padding: 6px 8px; border: 1px solid #7b8794; border-radius: 6px; }
+  .pair input[type="text"] { width: 170px; }
+  input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--blue); }
+  button { font: inherit; width: 100%; min-height: 44px; margin: 4px 0; border: 2px solid var(--blue); border-radius: 8px;
+           background: #fff; color: var(--ink); cursor: pointer; }
+  button.main { background: var(--blue); color: #fff; font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; }
+  .pair button { width: 104px; margin: 0; min-height: 36px; border-width: 1px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  :focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
+  #stage { display: grid; grid-template-rows: auto 1fr; min-width: 0; min-height: 0; }
+  #bar { display: flex; gap: 20px; align-items: center; min-height: 64px; padding: 8px 20px; border-bottom: 1px solid var(--line); }
+  #say { font-size: 24px; font-weight: 600; flex: 1; }
+  #light { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--soft); }
+  #light.on { background: var(--orange); border-color: var(--orange); }
+  #arena { position: relative; overflow: hidden; background: #fff; user-select: none; }
+  #arena svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #arena text { font-size: 20px; }
+  #pointer { pointer-events: none; }
+  #results { position: absolute; inset: 0; overflow: auto; padding: 24px; background: #fff; }
+  table { border-collapse: collapse; margin: 12px 0; }
+  th, td { text-align: right; white-space: nowrap; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  th:nth-child(-n+2), td:nth-child(-n+2) { text-align: left; }
+  td:nth-child(2) { white-space: normal; }
+  #warning { color: #a33a00; font-weight: 600; }
+  [hidden] { display: none !important; }
+</style>
+
+<form id="setup" autocomplete="off">
+  <div id="options">
+  <h1>PowerFinger laptop test</h1>
+  <p class="soft">For the helper. Nothing you enter leaves this computer.</p>
+
+  <h2>Who and what</h2>
+  <label class="pair">Person <input type="text" id="person" value="A" maxlength="8"></label>
+  <label class="pair">Using <input type="text" id="using" value="own mouse" maxlength="40"></label>
+  <p class="soft">Use a letter, not a name.</p>
+
+  <h2>PowerFinger settings</h2>
+  <label class="dial" data-dial="speed"><span>Speed</span><output></output><input type="range" min="0" max="100" value="50"></label>
+  <label class="dial" data-dial="steady"><span>Steady</span><output></output><input type="range" min="0" max="100" value="50"></label>
+  <label class="dial" data-dial="holdStill"><span>Hold still to click</span><output></output><input type="range" min="0" max="100" value="0"></label>
+  <label class="pair">Mouse buttons <input type="checkbox" id="mouseButtons" checked></label>
+  <label class="pair">Drag lock <input type="checkbox" id="dragLock"></label>
+  <div class="pair"><span>Switch 1: click</span><button type="button" data-switch="switch1"></button></div>
+  <div class="pair"><span>Switch 2: right-click</span><button type="button" data-switch="switch2"></button></div>
+  <div class="pair"><span>Switch 3: move hand</span><button type="button" data-switch="switch3"></button></div>
+
+  <h2>Notes</h2>
+  <textarea id="notes" rows="3" aria-label="Notes"></textarea>
+  </div>
+
+  <div id="start">
+    <button type="button" id="powerfinger" class="main">Round with PowerFinger</button>
+    <button type="button" id="normal" class="main">Round with the normal pointer</button>
+    <div class="row">
+      <button type="button" id="practice">Practise</button>
+      <button type="button" id="save" disabled>Save results</button>
+    </div>
+  </div>
+</form>
+
+<main id="stage">
+  <div id="bar">
+    <div id="say" role="status">Set it up on the left, then start</div>
+    <div id="warning" role="alert"></div>
+    <div id="count"></div>
+    <div id="light" title="On while a drag is locked"></div>
+  </div>
+  <div id="arena">
+    <svg id="scene" aria-hidden="true"></svg>
+    <svg aria-hidden="true" id="pointer" hidden>
+      <path d="M0 0 V24 L6 18.5 L10 28 L14.5 26 L10.5 17 H18.5 Z" fill="#1f2933" stroke="#fff" stroke-width="2"/>
+    </svg>
+    <div id="results"></div>
+  </div>
+</main>
+
+<script type="module">/* laptop-test */</script>
+</html>
