@@ -36,10 +36,10 @@ It is not for people with no reliable hand or arm movement, for use in the air, 
 How it is used:
 
 - **Move:** rest a finger, knuckle or hand on the puck and slide. At the top speed setting, 2 cm covers the width of a 1080p screen.
-- **Click:** press a switch placed anywhere, press the puck, or hold still.
+- **Click:** press a switch placed anywhere, press the puck, or hold still. Clicking with the puck can be turned off, for a hand that rests heavily on it.
 - **Drag:** hold the switch. With the base's Drag lock switch on, holding for one second keeps the button down until the next press.
 - **Scroll:** hold switch 2 and slide.
-- **Adjust:** turn a dial or slide the Drag lock switch on the base. There is no app, account, driver or pairing.
+- **Adjust:** turn a dial or move one of the two slide switches on the base. There is no app, account, driver or pairing.
 
 ## Hardware
 
@@ -50,7 +50,7 @@ How it is used:
 | Puck switch | 0.5 N or less, pressed by the whole top | The old research puts reliable C6 use at about this force |
 | Cable | Thin and soft, anchored at the base | No charging, no pairing, and the puck can't be lost off a tray |
 | Controller | Raspberry Pi Pico, in the base | $4, widely stocked, and its size doesn't matter there. The sensor needs one extra resistor to share its data wire |
-| Base | Two 3.5 mm jacks, three large dials, a Drag lock switch, USB | Switch cables pull on the base and not on the puck |
+| Base | Two 3.5 mm jacks, three large dials, two slide switches, USB | Switch cables pull on the base and not on the puck |
 
 The height adds up on paper: 2.4 mm from desk to lens, 7.0 mm of lens and sensor, then 2.8 mm for the gap, travel and cap, or 12.2 mm in total.
 The 7.0 mm comes from a third-party CAD reference, so measure a real part first.
@@ -66,8 +66,8 @@ Wireless can come later, once the shape is proven.
 | | Old | Proposed |
 | --- | --- | --- |
 | Rule | $15 ring, $25 others, fitted parts only | Total cash for one person to build one |
-| First test unit | None built | About $65, using a ready-made $25 sensor board |
-| Repeatable unit | $14.32 fitted, but $23.35 to buy | About $44 in parts, with a limit of $45 |
+| First test unit | None built | About $66, using a ready-made $25 sensor board |
+| Repeatable unit | $14.32 fitted, but $23.35 to buy | About $45 in parts, which is right at the $45 limit |
 | Sold assembled | Not set | $99 as a starting guess |
 
 The new figures exclude shipping, tax and tools. Only the controller, sensor and jack prices come from listings. The rest are my estimates.

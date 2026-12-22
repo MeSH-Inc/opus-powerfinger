@@ -338,6 +338,7 @@ static void start_over(pf_core *core, const pf_input *in)
 		.puck = core->puck,
 		.switch1 = core->switch1,
 		.switch2 = core->switch2,
+		.puck_click = {.down = in->puck_click},
 		.drag_lock = {.down = in->drag_lock},
 		.sensor_failed = core->sensor_failed,
 		.failed_ms = core->failed_ms,
@@ -402,7 +403,11 @@ pf_output pf_step(pf_core *core, const pf_input *in, uint16_t elapsed_ms)
 	debounce(&core->puck, in->puck, elapsed_ms);
 	debounce(&core->switch1, in->switch1, elapsed_ms);
 	debounce(&core->switch2, in->switch2, elapsed_ms);
+	debounce(&core->puck_click, in->puck_click, elapsed_ms);
 	debounce(&core->drag_lock, in->drag_lock, elapsed_ms);
+	if (!core->puck_click.down) {
+		ignore_until_open(&core->puck, in->puck);
+	}
 	update_sensor(core, in->sensor_ok, elapsed_ms, &out);
 
 	if (core->running && in->usb_ok) {

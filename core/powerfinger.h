@@ -18,7 +18,8 @@ typedef struct {
 	int16_t dx, dy;
 	/* True while the contact is closed. */
 	bool puck, switch1, switch2;
-	bool drag_lock;
+	/* Slide switches, true when on. */
+	bool puck_click, drag_lock;
 	/* Dial positions, 0 to PF_DIAL_MAX. */
 	uint16_t speed, steady, hold_still;
 	bool sensor_ok;
@@ -44,7 +45,7 @@ typedef struct {
 typedef struct {
 	bool down;     /* after debouncing */
 	bool changing; /* the contact disagrees with `down` */
-	bool ignored;  /* closed since start-up, so treated as open */
+	bool ignored;  /* treated as open until it opens */
 	uint32_t ms;   /* how long it has disagreed */
 } pf_switch;
 
@@ -63,7 +64,7 @@ typedef enum { PF_NO_CLICK, PF_LEFT_CLICK, PF_RIGHT_CLICK } pf_click;
 /* Private. Declared here so that the caller can place it without a heap. */
 typedef struct {
 	bool running;
-	pf_switch puck, switch1, switch2, drag_lock;
+	pf_switch puck, switch1, switch2, puck_click, drag_lock;
 
 	pf_side winner; /* rule 9 */
 	pf_gesture gesture;

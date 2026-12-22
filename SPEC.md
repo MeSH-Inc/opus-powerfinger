@@ -10,10 +10,11 @@ This is the only document to build from. If something is missing or contradictor
 
 | Control | Where | What it does |
 | --- | --- | --- |
-| Puck | Moves on the desk | Moves the pointer. Pressing its top is a left click |
+| Puck | Moves on the desk | Moves the pointer. Pressing its top is a left click, if Puck click is on |
 | Switch 1 | 3.5 mm jack on the base | Left click, the same as pressing the puck |
 | Switch 2 | 3.5 mm jack on the base | Right-click, or hold and slide to scroll |
 | Speed, Steady, Hold still | Three dials on the base | See below |
+| Puck click | Slide switch on the base | Turns clicking with the puck on or off. Off suits a hand that rests heavily on it |
 | Drag lock | Slide switch on the base | Lets a person drag without holding a switch |
 | Light | On the base | On while a drag is locked. Blinks when the sensor fails |
 
@@ -29,7 +30,7 @@ Distances are millimetres on the desk, measured after steadying. The sensor give
 
 1. **Move.** Pointer counts are sensor counts × gain. Gain runs from 0.1 to 1.0 as `0.1 × 10^dial`. Fractions carry over, so slow movement is never lost. No acceleration.
 2. **Steady.** Off passes movement through unchanged. At full, a 6 Hz shake is cut by at least 75%, a 0.5 Hz movement keeps at least 90% of its size, and lag is at most 120 ms. In between, lag rises evenly with the dial. Unless a switch is pressed, the pointer still ends up where it would have without steadying.
-3. **Click.** The left button is down while the puck or switch 1 is down. A press counts after 8 ms closed and a release after 20 ms open.
+3. **Click.** The left button is down while the puck or switch 1 is down. A press counts after 8 ms closed and a release after 20 ms open. With Puck click off, the puck's switch is treated as open, so the hand can rest on it. After Puck click is turned on, the puck must open once before it can click, so a resting hand never clicks by itself.
 4. **Freeze.** Any press freezes the pointer, so clicking can't knock it off target. It unfreezes once the puck is more than S from where it was pressed, or 300 ms after release. Movement during the freeze is thrown away, and so is any that steadying was still holding back when the press counted or the 300 ms ran out. Movement is held back from the moment a contact closes. If the contact opens before it counts as a press, that movement is delivered.
 5. **Drag.** Hold and slide. Holding for 1 s with Drag lock on keeps the button down after release. The next press of any switch lets go and does nothing else, except freeze the pointer. Turning Drag lock off also lets go, or waits for the release if a switch is still held.
 6. **Hold still to click.** Off disables it. Above that, the wait runs from 2.0 s down to 0.5 s. It clicks once when the puck has moved more than S since the last click and has then stayed within S of one spot for the wait time. The spot is where the wait began. Moving more than S from it starts a new wait there. It never clicks at start-up, while a switch is held, or during a scroll or locked drag. After any of these, or after the dial was off, the puck must move more than S again first.
@@ -41,7 +42,7 @@ Clicks made by the device itself (6 and 7) hold the button for 50 ms. The pointe
 
 **When things go wrong:**
 
-- A switch that is closed at power-up is treated as open until it opens. The Drag lock slide switch works from the start.
+- A switch that is closed at power-up is treated as open until it opens. Puck click and Drag lock work from the start.
 - If USB disconnects or sleeps, release every button, clear any lock and throw movement away. When it comes back, start as at power-up.
 - If the sensor fails, switches keep working, but hold still to click does not until the puck has moved again. Retry the sensor every second. The light blinks once a second, even during a locked drag.
 
@@ -62,7 +63,7 @@ Clicks made by the device itself (6 and 7) hold the button for 50 ms. The pointe
 | Sensor height | 2.4 mm from desk to lens, ± 0.2 mm |
 | Feet | Four, on a 16 mm radius |
 | Tops | Dish and soft open loop first. Both print and swap without tools |
-| Cost | $65 to buy everything for the first unit. $45 in parts for a repeat. Both exclude shipping, tax and tools |
+| Cost | About $66 to buy everything for the first unit. $45 at most in parts for a repeat. Both exclude shipping, tax and tools |
 
 **First test unit:** Raspberry Pi Pico, ready-made PMW3610 board with LM18 lens, three 10 kΩ dials.
 
@@ -70,7 +71,8 @@ Clicks made by the device itself (6 and 7) hold the button for 50 ms. The pointe
 | --- | --- |
 | Sensor clock, chip select, motion | GP18, GP17, GP20 |
 | Sensor data | GP16 directly, and GP19 through 4.7 kΩ |
-| Puck, switch 1, switch 2, Drag lock | GP2, GP3, GP4, GP5, each to ground |
+| Puck, switch 1, switch 2 | GP2, GP3, GP4, each to ground |
+| Drag lock, Puck click | GP5, GP6, each to ground when on |
 | Speed, Steady, Hold still | GP26, GP27, GP28 |
 | Light | GP25, on the board |
 

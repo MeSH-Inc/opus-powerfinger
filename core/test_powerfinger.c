@@ -98,6 +98,7 @@ static rig new_rig(void)
 	rig r = {.dt = 1};
 
 	r.in.speed = PF_DIAL_MAX;
+	r.in.puck_click = true;
 	r.in.sensor_ok = true;
 	r.in.usb_ok = true;
 	pf_init(&r.core);
@@ -348,6 +349,81 @@ static void rule3_one_reading_is_never_a_press(void)
 	CHECK(r.left_clicks == 0);
 }
 
+static void rule3_puck_click_off(void)
+{
+	rig r = new_rig();
+
+	r.in.puck_click = false;
+	run(&r, 100);
+
+	/* A resting hand does not click, or hold up the pointer. */
+	for (int i = 0; i < 200; i++) {
+		r.in.puck = i % 50 < 45;
+		slide(&r, 7, 0, 1);
+		CHECK(r.out.dx == 7);
+	}
+	r.in.puck = true;
+	run(&r, 1000);
+	CHECK(r.left_clicks == 0);
+
+	/* Everything else works with the hand still resting there. */
+	close_switch(&r, &r.in.switch1);
+	CHECK(r.out.left);
+	open_switch(&r, &r.in.switch1);
+	CHECK(!r.out.left && r.left_clicks == 1);
+	close_switch(&r, &r.in.switch2);
+	open_switch(&r, &r.in.switch2);
+	CHECK(r.right_clicks == 1);
+	r.in.hold_still = PF_DIAL_MAX;
+	run(&r, 100);
+	slide(&r, 1000, 0, 100);
+	run(&r, 1000);
+	CHECK(r.left_clicks == 2);
+}
+
+static void rule3_turning_puck_click_on(void)
+{
+	/* The hand may have settled long before, or only just. */
+	for (int rested = 0; rested <= 30; rested++) {
+		rig r = new_rig();
+
+		r.in.puck_click = false;
+		run(&r, 100);
+		r.in.puck = true;
+		run(&r, rested);
+		r.in.puck_click = true;
+		run(&r, 3000);
+		CHECK(r.left_clicks == 0);
+
+		open_switch(&r, &r.in.puck);
+		CHECK(r.left_clicks == 0);
+		close_switch(&r, &r.in.puck);
+		CHECK(r.out.left && r.left_clicks == 1);
+	}
+}
+
+static void rule3_turning_puck_click_off(void)
+{
+	rig r = new_rig();
+
+	/* It lets go of a puck that is held, but not of switch 1. */
+	close_switch(&r, &r.in.puck);
+	r.in.puck_click = false;
+	run(&r, 1 + 19);
+	CHECK(r.out.left);
+	run(&r, 1);
+	CHECK(!r.out.left);
+
+	r = new_rig();
+	close_switch(&r, &r.in.puck);
+	close_switch(&r, &r.in.switch1);
+	r.in.puck_click = false;
+	run(&r, 1000);
+	CHECK(r.out.left && r.left_clicks == 1);
+	open_switch(&r, &r.in.switch1);
+	CHECK(!r.out.left);
+}
+
 /* ---- 4. Freeze ---- */
 
 static void rule4_still_distance(void)
@@ -577,6 +653,20 @@ static void rule5_any_press_lets_go(void)
 		close_switch(&r, &r.in.switch1);
 		CHECK(r.out.left);
 	}
+}
+
+static void rule5_puck_click_off_keeps_the_lock(void)
+{
+	rig r = locked_rig();
+
+	/* A resting hand cannot let go of the drag. A switch still can. */
+	r.in.puck_click = false;
+	run(&r, 100);
+	close_switch(&r, &r.in.puck);
+	run(&r, 1000);
+	CHECK(r.out.left && r.out.light);
+	close_switch(&r, &r.in.switch2);
+	CHECK(!r.out.left && !r.out.light);
 }
 
 static void rule5_turning_it_off_lets_go(void)
@@ -1039,7 +1129,7 @@ static void closed_at_power_up(void)
 
 		r.in.speed = PF_DIAL_MAX;
 		r.in.hold_still = PF_DIAL_MAX;
-		r.in.sensor_ok = r.in.usb_ok = true;
+		r.in.puck_click = r.in.sensor_ok = r.in.usb_ok = true;
 		*contacts[i] = true;
 		pf_init(&r.core);
 		run(&r, 5000);
@@ -1093,6 +1183,21 @@ static void drag_lock_on_at_power_up(void)
 	step(&r);
 	hold_switch1(&r, 1000);
 	CHECK(r.out.light);
+}
+
+static void puck_click_at_power_up(void)
+{
+	for (int on = 0; on < 2; on++) {
+		rig r = {.dt = 1};
+
+		r.in.puck_click = on;
+		r.in.sensor_ok = r.in.usb_ok = true;
+		pf_init(&r.core);
+		step(&r);
+		r.in.puck = true;
+		run(&r, 9);
+		CHECK(r.out.left == (on == 1));
+	}
 }
 
 static void usb_loss_releases_everything(void)
@@ -1376,7 +1481,7 @@ static uint16_t random_dial(void)
 
 static void change_something(rig *r, int *vx, int *vy, bool plain)
 {
-	switch (rnd(plain ? 7 : 12)) {
+	switch (rnd(plain ? 7 : 13)) {
 	case 0:
 		r->in.puck = !r->in.puck;
 		break;
@@ -1413,6 +1518,9 @@ static void change_something(rig *r, int *vx, int *vy, bool plain)
 	case 11:
 		r->in.usb_ok = rnd(3) != 0;
 		break;
+	case 12:
+		r->in.puck_click = !r->in.puck_click;
+		break;
 	}
 }
 
@@ -1421,6 +1529,7 @@ static void random_run(uint32_t seed)
 	rig r = new_rig();
 	int vx = 0, vy = 0, next = 0;
 	int all_open_ms = 0, down_ms = 0, since_switch2 = 1000;
+	int puck_off_ms = 0;
 	/* Plain runs keep Steady and hold still off, so the test can work out
 	 * for itself how far the puck is from where it was pressed. */
 	bool plain = seed % 2;
@@ -1443,7 +1552,9 @@ static void random_run(uint32_t seed)
 		py += r.in.dy;
 		step(&r);
 
-		open = !r.in.puck && !r.in.switch1 && !r.in.switch2;
+		puck_off_ms = r.in.puck_click ? 0 : puck_off_ms + r.dt;
+		open = (!r.in.puck || puck_off_ms > 40) && !r.in.switch1 &&
+		       !r.in.switch2;
 		all_open_ms = open ? all_open_ms + r.dt : 0;
 		since_switch2 = r.in.switch2 ? 0 : since_switch2 + r.dt;
 		down_ms = r.out.left || r.out.right ? down_ms + r.dt : 0;
@@ -1528,6 +1639,9 @@ static const struct {
 	TEST(rule3_timing, "3 Click: 8 ms and 20 ms"),
 	TEST(rule3_bounce, "3 Click: bounce"),
 	TEST(rule3_one_reading_is_never_a_press, "3 Click: one reading is not a press"),
+	TEST(rule3_puck_click_off, "3 Click: Puck click off"),
+	TEST(rule3_turning_puck_click_on, "3 Click: turning Puck click on"),
+	TEST(rule3_turning_puck_click_off, "3 Click: turning Puck click off"),
 	TEST(rule4_still_distance, "4 Freeze: just inside and just outside S"),
 	TEST(rule4_still_distance_grows_evenly, "4 Freeze: S rises evenly"),
 	TEST(rule4_frozen_movement_is_thrown_away, "4 Freeze: movement is thrown away"),
@@ -1539,6 +1653,7 @@ static const struct {
 	TEST(rule5_lock_takes_one_second, "5 Drag: locks at 1 s"),
 	TEST(rule5_no_lock_without_the_slide_switch, "5 Drag: needs Drag lock on"),
 	TEST(rule5_any_press_lets_go, "5 Drag: any press only lets go"),
+	TEST(rule5_puck_click_off_keeps_the_lock, "5 Drag: Puck click off keeps the lock"),
 	TEST(rule5_turning_it_off_lets_go, "5 Drag: turning Drag lock off"),
 	TEST(rule6_wait, "6 Hold still: 2.0 s to 0.5 s"),
 	TEST(rule6_never_by_itself, "6 Hold still: start-up, off and turning the dial"),
@@ -1565,6 +1680,7 @@ static const struct {
 	TEST(closed_at_power_up, "Failure: switch closed at power-up"),
 	TEST(flicker_at_power_up, "Failure: contact flickers at power-up"),
 	TEST(drag_lock_on_at_power_up, "Failure: Drag lock on at power-up"),
+	TEST(puck_click_at_power_up, "Failure: Puck click at power-up"),
 	TEST(usb_loss_releases_everything, "Failure: USB loss lets go"),
 	TEST(usb_loss_with_a_switch_held, "Failure: USB loss with a switch held"),
 	TEST(usb_loss_drops_steadied_movement_and_waits, "Failure: USB loss drops movement"),
