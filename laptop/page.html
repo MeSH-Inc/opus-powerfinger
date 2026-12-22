@@ -3,6 +3,10 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width">
+<!-- The page can't load or send anything, so the browser itself keeps the promise that nothing leaves the computer. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="description" content="Try how PowerFinger would steady a mouse. It runs in Chrome or Edge on a computer, and nothing leaves that computer.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231d2a36'/%3E%3Cpath d='M4 16l3-7 3 13 3-13 3 7q6 4 12 0' fill='none' stroke='%23e0601a' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
 <title>PowerFinger laptop test</title>
 <style>
   :root { --ink: #1f2933; --soft: #52606d; --line: #cbd2d9; --blue: #2f6f9f; --orange: #d9641f; }
@@ -55,12 +59,26 @@
   #warning { max-width: 260px; color: #a33a00; font-size: 14px; font-weight: 600; }
   #warning:empty { display: none; }
   [hidden] { display: none !important; }
+  #takes { margin: 0 0 4px; font-size: 14px; }
+  #computer { display: none; padding: 24px; }
+  @media (max-width: 800px), (any-pointer: coarse) and (not (any-pointer: fine)) {
+    body { display: block; }
+    #setup, #stage { display: none; }
+    #computer { display: block; }
+  }
 </style>
+
+<section id="computer">
+  <h1>PowerFinger laptop test</h1>
+  <p>This needs a computer with a mouse or touchpad, and a wider window. Open this page in Chrome or Edge on a laptop or
+    desktop computer.</p>
+  <p><a href="https://github.com/MeSH-Inc/opus-powerfinger">What PowerFinger is</a></p>
+</section>
 
 <form id="setup" autocomplete="off">
   <div id="options">
   <h1>PowerFinger laptop test</h1>
-  <p class="soft">For the helper. Nothing you enter leaves this computer.</p>
+  <p class="soft">Nothing you do here leaves this computer.</p>
 
   <h2>Who and what</h2>
   <label class="pair">Person <input type="text" id="person" value="A" maxlength="8"></label>
@@ -89,6 +107,7 @@
   </div>
 
   <div id="start">
+    <p id="takes">Practise and PowerFinger take over your cursor. <kbd>Esc</kbd> gives it back.</p>
     <button type="button" id="powerfinger" class="main">Round with PowerFinger</button>
     <button type="button" id="normal" class="main">Round with the normal pointer</button>
     <div class="row">
@@ -122,7 +141,8 @@
         move a mouse but can't use it comfortably or accurately, because their hand shakes or tires, or because
         clicking knocks the pointer off the target.</p>
       <p>The box doesn't exist yet. This page behaves the way it would, so we can find out whether it helps before
-        building one.</p>
+        building one. <a href="https://github.com/MeSH-Inc/opus-powerfinger" target="_blank" rel="noopener">More about
+        PowerFinger</a></p>
       <p><b>If your hand is steady, your own mouse should win.</b> To feel what the box is for, click Practise, turn up
         Pretend shake with <kbd>R</kbd>, then turn up Steady with <kbd>W</kbd>.</p>
 
@@ -140,6 +160,8 @@
       <h2>Doing the test</h2>
       <p>Practise first. Then do one round with the normal pointer and one with PowerFinger, and compare them. Swap which
         goes first each time. A round has 20 short tasks.</p>
+      <p>If someone asked you to try this, click Save results at the end and send them the file. It holds your movements,
+        settings and notes, so don't post it in public.</p>
       <p>To try SteadyMouse or an AMAneo box, turn it on and do a round with the normal pointer.</p>
       <p>The keys stand in for PowerFinger's switches. To use a switch adapter, click a switch's key on the left and then
         press that switch. An adapter that sends a mouse click already works as the left button.</p>

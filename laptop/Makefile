@@ -32,5 +32,11 @@ test: $(PAGE) $(OUT)/native
 real-mouse: $(PAGE)
 	REAL_MOUSE=1 node --test --test-timeout=60000 test/page.test.mjs
 
-.PHONY: test real-mouse
+# Copies the tested page to where GitHub Pages looks. Committing and pushing that
+# puts it online.
+docs: test
+	mkdir -p ../docs
+	cp $(PAGE) ../docs/index.html
+
+.PHONY: test real-mouse docs
 .DEFAULT_GOAL := $(PAGE)

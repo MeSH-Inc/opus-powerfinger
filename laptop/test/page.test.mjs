@@ -19,7 +19,8 @@ const CHROME = process.env.CHROME ?? [
   "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
   "/usr/bin/google-chrome",
 ].find(existsSync);
-const PAGE = new URL("../../build/laptop-test.html", import.meta.url).href;
+// Set PAGE to test the copy that is online.
+const PAGE = process.env.PAGE ?? new URL("../../build/laptop-test.html", import.meta.url).href;
 const skip = CHROME ? false : "Chrome isn't installed";
 const REAL = process.env.REAL_MOUSE === "1";
 const limits = { skip: skip || (REAL && "only the real mouse was asked for"), timeout: 45000 };
@@ -383,6 +384,25 @@ test("skipping the last task ends the round", limits, async () => {
   await until(`document.getElementById("say").textContent === "Results so far"`);
   assert.equal((await table())[2].at(-1), "0 of 20");
   assert.deepEqual(problems, []);
+});
+
+test("the page warns about the cursor, and can't send anything", limits, async () => {
+  assert.match(await ask(`document.getElementById("takes").innerText`), /take over your cursor\. Esc gives it back/);
+  const blocked = await ask(`new Promise((done) => {
+    document.addEventListener("securitypolicyviolation", (event) => done(event.effectiveDirective), { once: true });
+    fetch("https://example.com/").then(() => done("sent"), () => {});
+  })`);
+  assert.equal(blocked, "connect-src");
+});
+
+test("a phone or a narrow window is told what it needs", limits, async () => {
+  const shows = (parts) => until(`["computer", "setup", "stage"]
+    .filter((id) => document.getElementById(id).getClientRects().length).join() === "${parts}"`);
+  await shows("setup,stage");
+  await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 800, deviceScaleFactor: 2, mobile: false });
+  await shows("computer");
+  await send("Emulation.clearDeviceMetricsOverride");
+  await shows("setup,stage");
 });
 
 test("saved results replay to the same clicks", limits, async () => {

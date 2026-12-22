@@ -1,0 +1,1061 @@
+<!doctype html>
+<!-- SPDX-License-Identifier: MIT -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<!-- The page can't load or send anything, so the browser itself keeps the promise that nothing leaves the computer. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<meta name="description" content="Try how PowerFinger would steady a mouse. It runs in Chrome or Edge on a computer, and nothing leaves that computer.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%231d2a36'/%3E%3Cpath d='M4 16l3-7 3 13 3-13 3 7q6 4 12 0' fill='none' stroke='%23e0601a' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+<title>PowerFinger laptop test</title>
+<style>
+  :root { --ink: #1f2933; --soft: #52606d; --line: #cbd2d9; --blue: #2f6f9f; --orange: #d9641f; }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: grid; grid-template-columns: 320px 1fr; color: var(--ink);
+         font: 16px/1.4 -apple-system, "Segoe UI", Roboto, sans-serif; }
+  #setup { display: grid; grid-template-rows: 1fr auto; min-height: 0; background: #f5f7fa; border-right: 1px solid var(--line); }
+  #options { overflow-y: auto; padding: 12px 20px; }
+  #start { padding: 8px 20px; background: #e4e7eb; border-top: 1px solid var(--line); }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 14px 0 4px; }
+  p { margin: 0 0 8px; }
+  .soft { color: var(--soft); font-size: 14px; }
+  .pair { display: flex; justify-content: space-between; gap: 12px; align-items: center; margin: 6px 0; }
+  .dial { display: grid; grid-template-columns: 1fr auto; margin: 8px 0; }
+  .dial small { grid-column: 1 / 3; color: var(--soft); font-size: 14px; }
+  .dial small span { white-space: nowrap; }
+  kbd { font: inherit; padding: 0 5px; border: 1px solid #7b8794; border-radius: 4px; background: #fff; }
+  .dial input { grid-column: 1 / 3; width: 100%; accent-color: var(--blue); }
+  input[type="text"], textarea { font: inherit; width: 100%; padding: 6px 8px; border: 1px solid #7b8794; border-radius: 6px; }
+  .pair input[type="text"] { width: 170px; }
+  input[type="checkbox"] { width: 22px; height: 22px; accent-color: var(--blue); }
+  button { font: inherit; width: 100%; min-height: 44px; margin: 4px 0; border: 2px solid var(--blue); border-radius: 8px;
+           background: #fff; color: var(--ink); cursor: pointer; }
+  button.main { background: var(--blue); color: #fff; font-weight: 600; }
+  button:disabled { opacity: .45; cursor: default; }
+  .pair button { width: 104px; margin: 0; min-height: 36px; border-width: 1px; }
+  .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  :focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
+  #stage { display: grid; grid-template-rows: auto 1fr; min-width: 0; min-height: 0; }
+  #bar { display: flex; gap: 20px; align-items: center; height: 84px; overflow: hidden; padding: 0 20px; border-bottom: 1px solid var(--line); }
+  #ask { flex: 1; }
+  #say { font-size: 24px; font-weight: 600; }
+  #how:empty { display: none; }
+  #count { white-space: nowrap; }
+  #light { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--soft); }
+  #light.on { background: var(--orange); border-color: var(--orange); }
+  #arena { position: relative; overflow: hidden; background: #fff; user-select: none; }
+  #arena svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  #arena text { font-size: 20px; }
+  #pointer { pointer-events: none; }
+  #results { position: absolute; inset: 0; overflow: auto; padding: 8px 24px 24px; background: #fff; }
+  table { border-collapse: collapse; margin: 12px 0; }
+  th, td { text-align: right; white-space: nowrap; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+  th:nth-child(-n+2), td:nth-child(-n+2) { text-align: left; }
+  td:nth-child(2) { white-space: normal; }
+  #guide td, #guide th { text-align: left; white-space: normal; }
+  #results h2, #results p, #guide { max-width: 720px; }
+  #results h2 { font-size: 18px; }
+  #warning { max-width: 260px; color: #a33a00; font-size: 14px; font-weight: 600; }
+  #warning:empty { display: none; }
+  [hidden] { display: none !important; }
+  #takes { margin: 0 0 4px; font-size: 14px; }
+  #computer { display: none; padding: 24px; }
+  @media (max-width: 800px), (any-pointer: coarse) and (not (any-pointer: fine)) {
+    body { display: block; }
+    #setup, #stage { display: none; }
+    #computer { display: block; }
+  }
+</style>
+
+<section id="computer">
+  <h1>PowerFinger laptop test</h1>
+  <p>This needs a computer with a mouse or touchpad, and a wider window. Open this page in Chrome or Edge on a laptop or
+    desktop computer.</p>
+  <p><a href="https://github.com/MeSH-Inc/opus-powerfinger">What PowerFinger is</a></p>
+</section>
+
+<form id="setup" autocomplete="off">
+  <div id="options">
+  <h1>PowerFinger laptop test</h1>
+  <p class="soft">Nothing you do here leaves this computer.</p>
+
+  <h2>Who and what</h2>
+  <label class="pair">Person <input type="text" id="person" value="A" maxlength="8"></label>
+  <label class="pair">Using <input type="text" id="using" value="own mouse" maxlength="40"></label>
+  <p class="soft">Use a letter, not a name.</p>
+
+  <h2>PowerFinger settings</h2>
+  <label class="dial" data-dial="speed"><span>Speed</span><output></output><input type="range" min="0" max="100" value="50">
+    <small>How far the pointer goes. <span>Keys <kbd>Q</kbd> <kbd>A</kbd></span></small></label>
+  <label class="dial" data-dial="steady"><span>Steady</span><output></output><input type="range" min="0" max="100" value="0">
+    <small>Smooths a shake, but trails behind. <span>Keys <kbd>W</kbd> <kbd>S</kbd></span></small></label>
+  <label class="dial" data-dial="holdStill"><span>Hold still to click</span><output></output><input type="range" min="0" max="100" value="0">
+    <small>Clicks by itself when you stop. <span>Keys <kbd>E</kbd> <kbd>D</kbd></span></small></label>
+  <label class="pair">Mouse buttons <input type="checkbox" id="mouseButtons" checked></label>
+  <label class="pair">Drag lock <input type="checkbox" id="dragLock"></label>
+  <div class="pair"><span>Switch 1: click</span><button type="button" data-switch="switch1"></button></div>
+  <div class="pair"><span>Switch 2: right-click</span><button type="button" data-switch="switch2"></button></div>
+  <div class="pair"><span>Switch 3: move hand</span><button type="button" data-switch="switch3"></button></div>
+
+  <h2>For a steady hand</h2>
+  <label class="dial" data-dial="shake"><span>Pretend shake</span><output></output><input type="range" min="0" max="100" value="0">
+    <small>Made up. Only shakes PowerFinger. <span>Keys <kbd>R</kbd> <kbd>F</kbd></span></small></label>
+
+  <h2>Notes</h2>
+  <textarea id="notes" rows="3" aria-label="Notes"></textarea>
+  </div>
+
+  <div id="start">
+    <p id="takes">Practise and PowerFinger take over your cursor. <kbd>Esc</kbd> gives it back.</p>
+    <button type="button" id="powerfinger" class="main">Round with PowerFinger</button>
+    <button type="button" id="normal" class="main">Round with the normal pointer</button>
+    <div class="row">
+      <button type="button" id="practice">Practise</button>
+      <button type="button" id="save" disabled>Save results</button>
+    </div>
+  </div>
+</form>
+
+<main id="stage">
+  <div id="bar">
+    <div id="ask">
+      <div id="say" role="status">PowerFinger laptop test</div>
+      <div id="how"></div>
+    </div>
+    <div id="warning" role="alert"></div>
+    <div id="keys" class="soft" hidden><kbd>N</kbd> skips<br><kbd>Esc</kbd> stops</div>
+    <div id="count"></div>
+    <div id="light" title="On while a drag is locked"></div>
+  </div>
+  <div id="arena">
+    <svg id="scene" aria-hidden="true"></svg>
+    <svg aria-hidden="true" id="pointer" hidden>
+      <path d="M0 0 V24 L6 18.5 L10 28 L14.5 26 L10.5 17 H18.5 Z" fill="#1f2933" stroke="#fff" stroke-width="2"/>
+    </svg>
+    <div id="results">
+      <div id="table"></div>
+
+      <h2>What this is for</h2>
+      <p>PowerFinger is meant to be a small box that plugs in between a mouse and a computer. It is for people who can
+        move a mouse but can't use it comfortably or accurately, because their hand shakes or tires, or because
+        clicking knocks the pointer off the target.</p>
+      <p>The box doesn't exist yet. This page behaves the way it would, so we can find out whether it helps before
+        building one. <a href="https://github.com/MeSH-Inc/opus-powerfinger" target="_blank" rel="noopener">More about
+        PowerFinger</a></p>
+      <p><b>If your hand is steady, your own mouse should win.</b> To feel what the box is for, click Practise, turn up
+        Pretend shake with <kbd>R</kbd>, then turn up Steady with <kbd>W</kbd>.</p>
+
+      <h2>How to do each task with PowerFinger</h2>
+      <table id="guide">
+        <tr><th>Task</th><th>With the mouse</th><th>With a switch</th></tr>
+        <tr><td>Click</td><td>Left button</td><td>Press <kbd data-key="switch1"></kbd></td></tr>
+        <tr><td>Right-click</td><td>Right button</td><td>Press <kbd data-key="switch2"></kbd> and let go</td></tr>
+        <tr><td>Drag</td><td>Hold the left button and move</td><td>Hold <kbd data-key="switch1"></kbd> and move the mouse</td></tr>
+        <tr><td>Scroll</td><td>Wheel, or two fingers on a touchpad</td><td>Hold <kbd data-key="switch2"></kbd> and slide the
+          mouse. Away from you goes up, towards you goes down</td></tr>
+        <tr><td>Move your hand, not the pointer</td><td>Lift the mouse</td><td>Hold <kbd data-key="switch3"></kbd></td></tr>
+      </table>
+
+      <h2>Doing the test</h2>
+      <p>Practise first. Then do one round with the normal pointer and one with PowerFinger, and compare them. Swap which
+        goes first each time. A round has 20 short tasks.</p>
+      <p>If someone asked you to try this, click Save results at the end and send them the file. It holds your movements,
+        settings and notes, so don't post it in public.</p>
+      <p>To try SteadyMouse or an AMAneo box, turn it on and do a round with the normal pointer.</p>
+      <p>The keys stand in for PowerFinger's switches. To use a switch adapter, click a switch's key on the left and then
+        press that switch. An adapter that sends a mouse click already works as the left button.</p>
+    </div>
+  </div>
+</main>
+
+<script type="module">const CORE = Uint8Array.from(atob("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"), (one) => one.charCodeAt(0));
+// SPDX-License-Identifier: MIT
+// A pretend base: feeds timed input to the real core/ and returns what the
+// computer would see. It knows nothing about the page.
+
+const BITS = {
+  mouseLeft: 1,
+  mouseRight: 2,
+  switch1: 4,
+  switch2: 8,
+  switch3: 16,
+  mouseButtons: 32,
+  dragLock: 64,
+  computer: 128,
+};
+const DIAL_MAX = 65535;
+const STEP_PIXELS = 100; // how far a computer usually scrolls for one step
+const SHAKE_MAX = 40; // the biggest pretend shake, in counts each way
+
+// JavaScript's Math.max and Math.min pass on "not a number". C's don't.
+const MATH = {
+  expf: Math.exp,
+  expm1f: Math.expm1,
+  powf: Math.pow,
+  fmodf: (x, y) => x % y,
+  fmaxf: (x, y) => (Number.isNaN(x) ? y : Number.isNaN(y) ? x : Math.max(x, y)),
+  fminf: (x, y) => (Number.isNaN(x) ? y : Number.isNaN(y) ? x : Math.min(x, y)),
+};
+
+async function loadCore(bytes) {
+  const { instance } = await WebAssembly.instantiate(bytes, { env: MATH });
+  const { memory, reset, step } = instance.exports;
+  return {
+    reset,
+    step(...input) {
+      return new Int32Array(memory.buffer, step(...input), 6);
+    },
+  };
+}
+
+// A made-up shake, mostly near 6 Hz. It isn't taken from anyone's hand.
+function shakeAt(ms, size) {
+  const wave = (hertz, start) => Math.sin(2 * Math.PI * (hertz * ms / 1000 + start));
+
+  return {
+    dx: size * (0.8 * wave(5.7, 0) + 0.2 * wave(3.1, 0.3)),
+    dy: size * 0.6 * (0.8 * wave(6.3, 0.2) + 0.2 * wave(2.7, 0.6)),
+  };
+}
+
+function limit(value, most) {
+  return Math.max(-most, Math.min(most, value));
+}
+
+class Device {
+  // Settings are speed, steady and holdStill from 0 to 1, and mouseButtons and
+  // dragLock as true or false. A shake from 0 to 1 is added to the hand's own
+  // movement.
+  constructor(core, settings) {
+    this.core = core;
+    this.now = 0; // whole milliseconds since it started
+    this.waiting = []; // input that is due later
+    this.log = []; // input as it was used: [ms, name, value, value]
+    this.moved = { dx: 0, dy: 0 }; // not yet given to the core
+    this.wheel = 0; // pixels
+    this.shake = 0; // the size asked for, and the size now
+    this.shaking = 0;
+    this.shaken = { dx: 0, dy: 0 };
+    this.on = { computer: true };
+    this.dials = {};
+    this.was = { left: 0, right: 0, light: 0 };
+    core.reset();
+    for (const [name, value] of Object.entries(settings)) {
+      this.use([0, name, value]);
+    }
+  }
+
+  // Names are "move" (across, down), "wheel" (pixels down), "away" (true or false),
+  // or any switch or setting. Times are milliseconds since it started. Browsers
+  // may report a press before the movement that led up to it, so time decides.
+  input(ms, name, ...values) {
+    const place = this.waiting.findLastIndex((one) => one[0] <= ms) + 1;
+
+    this.waiting.splice(place, 0, [ms, name, ...values]);
+  }
+
+  use([, name, first, second]) {
+    this.log.push(second === undefined ? [this.now, name, first]
+                                       : [this.now, name, first, second]);
+    if (name === "move") {
+      this.moved.dx += first;
+      this.moved.dy += second;
+    } else if (name === "wheel") {
+      this.wheel += first;
+    } else if (name === "away") {
+      this.on.computer = !first;
+    } else if (name in BITS) {
+      this.on[name] = first;
+    } else if (name === "shake") {
+      this.shake = first * SHAKE_MAX;
+    } else {
+      this.dials[name] = Math.round(first * DIAL_MAX);
+    }
+  }
+
+  // The browser has already turned the wheel into pixels, so it skips the core,
+  // which only passes it on or ignores it.
+  takeWheel() {
+    const pixels = this.on.mouseButtons && this.on.computer ? this.wheel : 0;
+
+    this.wheel = 0;
+    return pixels;
+  }
+
+  // Whole counts only. What is left over stays for the next call.
+  take(name, most) {
+    const whole = limit(Math.trunc(this.moved[name]), most);
+    this.moved[name] -= whole;
+    return whole;
+  }
+
+  // Runs up to `ms`, one millisecond at a time, and returns what happened:
+  // {type: "move", dx, dy}, {type: "scroll", pixels}, {type: "light", on},
+  // or {type: "down" or "up", button: "left" or "right"}, each with its `ms`.
+  run(ms) {
+    const events = [];
+    while (this.now + 1 <= ms) {
+      this.now += 1;
+      while (this.waiting.length && this.waiting[0][0] <= this.now) {
+        this.use(this.waiting.shift());
+      }
+      // It grows and fades over half a second, so it never makes the pointer jump.
+      this.shaking += limit(this.shake - this.shaking, SHAKE_MAX / 500);
+      const shake = shakeAt(this.now, this.shaking);
+      this.moved.dx += shake.dx - this.shaken.dx;
+      this.moved.dy += shake.dy - this.shaken.dy;
+      this.shaken = shake;
+      let pressed = 0;
+      for (const [name, bit] of Object.entries(BITS)) {
+        pressed |= this.on[name] ? bit : 0;
+      }
+      const [dx, dy, steps, left, right, light] = this.core.step(
+        this.take("dx", 32767), this.take("dy", 32767), 0, pressed,
+        this.dials.speed, this.dials.steady, this.dials.holdStill, 1);
+      const at = { ms: this.now };
+      const pixels = this.takeWheel() - steps * STEP_PIXELS;
+
+      if (dx || dy) events.push({ ...at, type: "move", dx, dy });
+      if (pixels) events.push({ ...at, type: "scroll", pixels });
+      for (const [button, down] of [["left", left], ["right", right]]) {
+        if (down !== this.was[button]) {
+          events.push({ ...at, type: down ? "down" : "up", button });
+        }
+      }
+      if (light !== this.was.light) events.push({ ...at, type: "light", on: !!light });
+      this.was = { left, right, light };
+    }
+    return events;
+  }
+}
+
+// Plays a saved log through the core again and returns what happened.
+function replay(core, log, ms) {
+  const settings = {};
+  const rest = [];
+  for (const entry of log) {
+    if (entry[0] === 0) settings[entry[1]] = entry[2];
+    else rest.push(entry);
+  }
+  const device = new Device(core, settings);
+  for (const [at, ...input] of rest) device.input(at, ...input);
+  return device.run(ms);
+}
+
+// SPDX-License-Identifier: MIT
+// The tasks a person does, and how they are scored. It knows nothing about the
+// page, or about which kind of pointer is in use.
+
+const ROUND = ["click", "right", "drag", "scroll"];
+const TARGETS = {
+  click: [64, 32, 64, 32, 64, 32, 64, 32, 64, 32],
+  right: [48, 48, 48],
+  drag: [64, 64, 64, 64],
+  scroll: [48, 48, 48],
+};
+
+// How far each target is from the last, as a share of the shorter side.
+const DISTANCES = [0.3, 0.6, 0.45, 0.75];
+const EDGE = 60; // keeps targets away from the edges
+const DROP_LIMIT = 16; // how far off a dropped box may be, each way
+const REPEAT_MS = 500; // a second click this soon was probably not meant
+const ROWS = 40;
+
+// The same seed always gives the same places.
+function randomFrom(seed) {
+  let state = (seed * 2654435761 + 1) >>> 0 || 1;
+  return () => {
+    state ^= state << 13;
+    state ^= state >>> 17;
+    state ^= state << 5;
+    state >>>= 0;
+    return state / 2 ** 32;
+  };
+}
+
+const distance = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+
+class Round {
+  // A practice round goes round the tasks for ever.
+  constructor({ width, height, seed = 1, practice = false }) {
+    this.width = width;
+    this.height = height;
+    this.random = randomFrom(seed);
+    this.practice = practice;
+    this.todo = practice
+      ? ROUND.map((kind) => [kind, TARGETS[kind][0]])
+      : ROUND.flatMap((kind) => TARGETS[kind].map((size) => [kind, size]));
+    this.total = this.todo.length;
+    this.results = [];
+    this.last = { x: width / 2, y: height / 2 };
+    this.hit = null; // the last thing clicked: {x, y, reach, ms, result}
+    this.begun = false;
+    this.next(0);
+  }
+
+  get done() {
+    return !this.task;
+  }
+
+  get number() {
+    return this.results.length + 1;
+  }
+
+  next(ms) {
+    const index = this.results.length;
+    const [kind, size] = this.practice ? this.todo[index % this.total]
+                                       : (this.todo[index] ?? []);
+
+    if (!kind) {
+      this.task = null;
+      return;
+    }
+    this.task = {
+      kind,
+      size,
+      started: ms,
+      pressed: null, // where the button went down on the target
+      score: { kind, size, misses: 0, repeats: 0, drops: 0, slip: 0 },
+    };
+    if (kind === "scroll") {
+      this.placeList();
+      return;
+    }
+    const at = this.place(this.last, DISTANCES[index % DISTANCES.length]);
+    this.task.score.distance = Math.round(distance(at, this.last));
+    Object.assign(this.task, at);
+    this.last = at;
+    if (kind === "drag") {
+      this.task.goal = this.place(at, DISTANCES[(index + 1) % DISTANCES.length]);
+      this.last = this.task.goal;
+    }
+  }
+
+  // Finds a place the wanted distance away that fits. Failing that, the best.
+  place(from, share) {
+    const wanted = share * Math.min(this.width, this.height);
+    let best = null;
+
+    for (let i = 0; i < 60; i++) {
+      const angle = this.random() * 2 * Math.PI;
+      const fit = (value, size) => Math.round(Math.max(EDGE, Math.min(size - EDGE, value)));
+      const at = {
+        x: fit(from.x + wanted * Math.cos(angle), this.width),
+        y: fit(from.y + wanted * Math.sin(angle), this.height),
+      };
+      const off = Math.abs(distance(at, from) - wanted);
+      if (!best || off < best.off - 1) best = { off, at };
+    }
+    return best.at;
+  }
+
+  placeList() {
+    const height = Math.min(this.height - 40, 480);
+    const width = Math.min(this.width - 40, 420);
+    const down = this.random() < 0.5;
+    const rows = Math.floor(height / this.task.size);
+    const row = 14 + Math.floor(this.random() * 6);
+    this.task.list = {
+      x: (this.width - width) / 2,
+      y: (this.height - height) / 2,
+      width,
+      height,
+      // Starts at one end, with the target out of sight.
+      row: down ? row : ROWS - 1 - row,
+      offset: down ? 0 : (ROWS - rows) * this.task.size,
+    };
+    this.last = { x: this.width / 2, y: this.height / 2 };
+  }
+
+  // Where the orange row is: "above" or "below" the part on show, or "here".
+  get row() {
+    const { list, size } = this.task;
+    const middle = (list.row + 0.5) * size - list.offset;
+
+    return middle < 0 ? "above" : middle > list.height ? "below" : "here";
+  }
+
+  // What to do now.
+  get say() {
+    switch (this.task.kind) {
+      case "click": return "Click the circle";
+      case "right": return "Right-click the square";
+      case "drag": return "Drag the box into the outline";
+    }
+    return { above: "Scroll up until you see an orange row", below: "Scroll down until you see an orange row",
+             here: "Click the orange row" }[this.row];
+  }
+
+  onTarget({ x, y }) {
+    const { kind, size, list } = this.task;
+
+    if (kind === "click") return distance({ x, y }, this.task) <= size / 2;
+    if (kind === "scroll") {
+      const row = Math.floor((y - list.y + list.offset) / size);
+      return x >= list.x && x <= list.x + list.width && y >= list.y &&
+             y <= list.y + list.height && row === list.row;
+    }
+    return Math.max(Math.abs(x - this.task.x), Math.abs(y - this.task.y)) <= size / 2;
+  }
+
+  // Takes {type, ms, x, y}, with a button for "down" and "up" and pixels for
+  // "scroll". Positive pixels move down the list.
+  handle(event) {
+    const task = this.task;
+
+    if (!task) return;
+    if (!this.begun) {
+      this.begun = true;
+      task.started = event.ms;
+    }
+    if (event.type === "scroll" && task.list) {
+      const most = ROWS * task.size - task.list.height;
+      task.list.offset = Math.max(0, Math.min(most, task.list.offset + event.pixels));
+    } else if (event.type === "move" && task.kind === "drag" && task.pressed) {
+      task.x = event.x - task.pressed.x;
+      task.y = event.y - task.pressed.y;
+    } else if (event.type === "down") {
+      this.press(event);
+    } else if (event.type === "up" && task.pressed?.button === event.button) {
+      this.release(event);
+    }
+  }
+
+  press(event) {
+    const task = this.task;
+    const wanted = task.kind === "right" ? "right" : "left";
+
+    if (event.button === wanted && this.onTarget(event)) {
+      task.pressed = { button: event.button, x: event.x, y: event.y };
+      if (task.kind === "drag") {
+        task.pressed.x -= task.x;
+        task.pressed.y -= task.y;
+      }
+    } else if (this.hit && event.ms - this.hit.ms < REPEAT_MS &&
+               distance(event, this.hit) <= this.hit.reach) {
+      this.hit.result.repeats += 1;
+    } else {
+      task.score.misses += 1;
+    }
+  }
+
+  release(event) {
+    const task = this.task;
+    const pressed = task.pressed;
+
+    task.pressed = null;
+    if (task.kind === "drag") {
+      const across = Math.abs(task.x - task.goal.x);
+      const down = Math.abs(task.y - task.goal.y);
+
+      if (Math.max(across, down) <= DROP_LIMIT) this.finish(event, 0);
+      else task.score.drops += 1;
+      return;
+    }
+
+    const slip = distance(event, pressed);
+    if (this.onTarget(event)) this.finish(event, slip);
+    else {
+      task.score.misses += 1;
+      task.score.slip = Math.max(task.score.slip, Math.round(slip));
+    }
+  }
+
+  finish(event, slip) {
+    const { score, started, size } = this.task;
+
+    score.time = Math.round(event.ms - started);
+    score.slip = Math.max(score.slip, Math.round(slip));
+    this.results.push(score);
+    this.hit = { x: event.x, y: event.y, reach: size, ms: event.ms, result: score };
+    this.next(event.ms);
+  }
+
+  skip(ms) {
+    if (!this.task) return;
+    this.results.push({ ...this.task.score, skipped: true });
+    this.hit = null;
+    this.next(ms);
+  }
+}
+
+function median(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = sorted.length / 2;
+
+  if (!sorted.length) return null;
+  return sorted.length % 2 ? sorted[Math.floor(middle)]
+                           : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+// One line of the results table.
+function summarise(results) {
+  const sum = (name) => results.reduce((total, one) => total + (one[name] ?? 0), 0);
+  const times = {};
+
+  for (const kind of ROUND) {
+    times[kind] = median(results.filter((one) => one.kind === kind && !one.skipped)
+                                .map((one) => one.time));
+  }
+  return {
+    times,
+    misses: sum("misses"),
+    repeats: sum("repeats"),
+    drops: sum("drops"),
+    slip: results.reduce((most, one) => Math.max(most, one.slip), 0),
+    skipped: results.filter((one) => one.skipped).length,
+    done: results.filter((one) => !one.skipped).length,
+  };
+}
+
+// SPDX-License-Identifier: MIT
+// The page: reads the mouse and keys, draws the tasks, and saves the results.
+
+const byId = (id) => document.getElementById(id);
+const arena = byId("arena");
+const scene = byId("scene");
+const pointer = byId("pointer");
+
+const core = await loadCore(CORE);
+const DIALS = ["speed", "steady", "holdStill", "shake"];
+// The arrow keys are left alone, because people press them to scroll.
+const TURNS = {
+  q: ["speed", 5], a: ["speed", -5],
+  w: ["steady", 5], s: ["steady", -5],
+  e: ["holdStill", 5], d: ["holdStill", -5],
+  r: ["shake", 5], f: ["shake", -5],
+};
+const keys = { switch1: "Digit1", switch2: "Digit2", switch3: "Digit3" };
+const WAYS = { powerfinger: "PowerFinger", normal: "Normal pointer" };
+
+const runs = []; // finished rounds
+let run = null; // the one going on
+let choosing = null; // the switch waiting for its key
+let saved = true;
+
+/* ---- Settings ---- */
+
+const dialInput = (name) => document.querySelector(`[data-dial="${name}"] input`);
+const dialValue = (name) => dialInput(name).value / 100;
+
+function settings() {
+  return {
+    ...Object.fromEntries(DIALS.map((name) => [name, dialValue(name)])),
+    mouseButtons: byId("mouseButtons").checked,
+    dragLock: byId("dragLock").checked,
+  };
+}
+
+// What the dial does, worked out as SPEC.md says.
+function dialMeaning(name) {
+  const value = dialValue(name);
+  const above = (value - 0.05) / 0.95;
+
+  if (name === "shake") return value ? `${Math.round(value * 100)}%` : "Off";
+  if (name === "speed") return `× ${(0.25 * 16 ** value).toFixed(2)}`;
+  if (above <= 0) return "Off";
+  if (name === "steady") return `${Math.round(above * 100)}%`;
+  return `${(2 - 1.5 * above).toFixed(1)} s`;
+}
+
+const keyName = (name) => keys[name].replace(/^(Key|Digit)/, "");
+
+function showSettings() {
+  for (const name of DIALS) {
+    document.querySelector(`[data-dial="${name}"] output`).value = dialMeaning(name);
+  }
+  for (const button of document.querySelectorAll("[data-switch]")) {
+    const name = button.dataset.switch;
+
+    button.textContent = choosing === name ? "Press it now" : `Key: ${keyName(name)}`;
+  }
+  for (const place of document.querySelectorAll("[data-key]")) place.textContent = keyName(place.dataset.key);
+}
+
+for (const name of DIALS) {
+  dialInput(name).addEventListener("input", () => {
+    if (run?.device) {
+      run.device.input(clock(), name, dialValue(name));
+      run.shake = Math.max(run.shake, dialValue("shake"));
+    }
+    showSettings();
+  });
+}
+for (const button of document.querySelectorAll("[data-switch]")) {
+  button.addEventListener("click", () => {
+    choosing = button.dataset.switch;
+    showSettings();
+  });
+}
+
+/* ---- Starting and stopping ---- */
+
+const clock = (now = performance.now()) => now - run.began;
+
+// Asks for the mouse with the computer's acceleration off. Not every browser
+// can do that, and some don't say.
+async function takeMouse() {
+  try {
+    const answer = arena.requestPointerLock({ unadjustedMovement: true });
+
+    if (answer === undefined) return "unknown";
+    await answer;
+    return "off";
+  } catch (error) {
+    if (error.name !== "NotSupportedError") throw error;
+    await arena.requestPointerLock();
+    return "on";
+  }
+}
+
+async function start(way, practice) {
+  const { width, height } = arena.getBoundingClientRect();
+  const seed = runs.length + 1;
+  let acceleration = "as set on the computer";
+
+  byId("warning").textContent = "";
+  document.activeElement?.blur();
+  if (way === "powerfinger") {
+    try {
+      acceleration = await takeMouse();
+    } catch {
+      byId("warning").textContent = "The browser didn't hand over the mouse. Wait two seconds and try again.";
+      return;
+    }
+    if (acceleration !== "off") {
+      byId("warning").textContent = "This browser may add its own acceleration. Use Chrome or Edge.";
+    }
+  }
+
+  run = {
+    way,
+    practice,
+    acceleration,
+    began: performance.now(),
+    date: new Date().toISOString(),
+    seed,
+    width: Math.round(width),
+    height: Math.round(height),
+    x: width / 2,
+    y: height / 2,
+    round: new Round({ width, height, seed, practice }),
+    path: [], // the normal pointer: [ms, name, x, y]
+    held: new Set(),
+  };
+  if (way === "powerfinger") {
+    run.device = new Device(core, settings());
+    run.shake = dialValue("shake");
+  }
+  byId("results").hidden = true;
+  pointer.toggleAttribute("hidden", way !== "powerfinger");
+  setBusy(true);
+  draw();
+  requestAnimationFrame(frame);
+}
+
+function setBusy(busy) {
+  for (const button of byId("setup").querySelectorAll("button")) button.disabled = busy;
+  for (const box of byId("setup").querySelectorAll("input")) {
+    if (box.type !== "range") box.disabled = busy;
+  }
+  byId("save").disabled = busy || !runs.length;
+  byId("keys").hidden = !busy;
+  showSettings();
+}
+
+function stop() {
+  const { round, device, way, practice } = run;
+  const finished = run;
+
+  run = null;
+  if (document.pointerLockElement) document.exitPointerLock();
+  pointer.toggleAttribute("hidden", true);
+  byId("light").classList.remove("on");
+  if (!practice && round.results.length) {
+    runs.push({
+      way,
+      person: byId("person").value,
+      using: byId("using").value,
+      date: finished.date,
+      seed: finished.seed,
+      width: finished.width,
+      height: finished.height,
+      acceleration: finished.acceleration,
+      ...(device && { steady: dialMeaning("steady"), pretendShake: finished.shake }),
+      finished: round.done,
+      results: round.results,
+      input: device ? device.log : finished.path,
+    });
+    saved = false;
+  }
+  setBusy(false);
+  showResults();
+}
+
+byId("practice").addEventListener("click", () => start("powerfinger", true));
+byId("powerfinger").addEventListener("click", () => start("powerfinger", false));
+byId("normal").addEventListener("click", () => start("normal", false));
+document.addEventListener("pointerlockchange", () => {
+  if (!document.pointerLockElement && run?.device) stop();
+});
+
+/* ---- Input ---- */
+
+const BUTTONS = { 0: "left", 2: "right" };
+
+function press(name, down, ms) {
+  if (down === run.held.has(name)) return;
+  if (down) run.held.add(name);
+  else run.held.delete(name);
+  run.device.input(ms, name, down);
+}
+
+function place(event) {
+  const box = arena.getBoundingClientRect();
+  return { x: event.clientX - box.left, y: event.clientY - box.top };
+}
+
+// Passes on something the normal pointer did.
+function tell(event, type, extra = {}) {
+  const ms = clock(event.timeStamp);
+  const { x, y } = place(event);
+
+  run.path.push([Math.round(ms), type === "scroll" ? type : extra.button ? `${extra.button} ${type}` : type,
+                 Math.round(x), Math.round(type === "scroll" ? extra.pixels : y)]);
+  handle({ type, ms, x, y, ...extra });
+}
+
+// Browsers join up movements between frames. This takes them apart again.
+document.addEventListener("pointermove", (event) => {
+  if (!run) return;
+  const parts = event.getCoalescedEvents?.() ?? [];
+
+  for (const part of parts.length ? parts : [event]) {
+    if (run?.device) run.device.input(clock(part.timeStamp), "move", part.movementX, part.movementY);
+    else if (run) tell(part, "move");
+  }
+});
+for (const [name, type] of [["mousedown", "down"], ["mouseup", "up"]]) {
+  document.addEventListener(name, (event) => {
+    const button = BUTTONS[event.button];
+
+    if (!run || !button || (!run.device && type === "down" && !arena.contains(event.target))) return;
+    event.preventDefault();
+    if (run.device) press(button === "left" ? "mouseLeft" : "mouseRight", type === "down", clock(event.timeStamp));
+    else tell(event, type, { button });
+  });
+}
+arena.addEventListener("contextmenu", (event) => event.preventDefault());
+document.addEventListener("wheel", (event) => {
+  if (!run || (!run.device && !arena.contains(event.target))) return;
+  const pixels = event.deltaMode === 0 ? event.deltaY : event.deltaY * (event.deltaMode === 1 ? 33 : 480);
+
+  event.preventDefault();
+  if (run.device) run.device.input(clock(event.timeStamp), "wheel", pixels);
+  else tell(event, "scroll", { pixels });
+}, { passive: false });
+
+function turnDial([name, amount]) {
+  const input = dialInput(name);
+
+  input.value = Number(input.value) + amount;
+  input.dispatchEvent(new Event("input"));
+  input.parentElement.scrollIntoView({ block: "nearest" });
+}
+
+document.addEventListener("keydown", (event) => {
+  if (choosing) {
+    event.preventDefault();
+    if (event.code !== "Escape") {
+      const other = Object.keys(keys).find((one) => keys[one] === event.code);
+
+      if (other) keys[other] = keys[choosing]; // swap them
+      keys[choosing] = event.code;
+    }
+    choosing = null;
+    showSettings();
+    return;
+  }
+  if (!run || event.target === byId("notes")) return;
+  const name = Object.keys(keys).find((one) => keys[one] === event.code);
+
+  if (event.code === "Escape") {
+    stop();
+  } else if (run.device && name) {
+    event.preventDefault();
+    if (!event.repeat) press(name, true, clock(event.timeStamp));
+  } else if (event.code === "KeyN" && !event.repeat) {
+    run.round.skip(clock());
+    if (run.round.done) stop();
+  } else if (run.device && event.key.toLowerCase() in TURNS) {
+    turnDial(TURNS[event.key.toLowerCase()]);
+  }
+});
+document.addEventListener("keyup", (event) => {
+  const name = Object.keys(keys).find((one) => keys[one] === event.code);
+
+  if (run?.device && name) press(name, false, clock(event.timeStamp));
+});
+
+// Another window in front is the same as the computer going away.
+window.addEventListener("blur", () => {
+  if (!run?.device) return;
+  for (const name of [...run.held]) press(name, false, clock());
+  run.device.input(clock(), "away", true);
+});
+window.addEventListener("focus", () => run?.device?.input(clock(), "away", false));
+window.addEventListener("beforeunload", (event) => {
+  if (!saved) event.preventDefault();
+});
+
+/* ---- Every frame ---- */
+
+function handle(event) {
+  run.round.handle(event);
+  if (run.round.done) stop();
+}
+
+function frame() {
+  if (!run) return;
+  if (run.device) {
+    for (const event of run.device.run(clock())) {
+      if (event.type === "move") {
+        run.x = Math.max(0, Math.min(run.width - 1, run.x + event.dx));
+        run.y = Math.max(0, Math.min(run.height - 1, run.y + event.dy));
+      } else if (event.type === "light") {
+        byId("light").classList.toggle("on", event.on);
+      }
+      handle({ ...event, x: run.x, y: run.y });
+      if (!run) return;
+    }
+  }
+  draw();
+  requestAnimationFrame(frame);
+}
+
+/* ---- Drawing ---- */
+
+const ORANGE = "#d9641f";
+const BLUE = "#2f6f9f";
+
+function shape(task, where) {
+  const half = task.size / 2;
+  const look = `fill="${task.pressed ? ORANGE : BLUE}"`;
+
+  if (task.kind === "click") return `<circle cx="${task.x}" cy="${task.y}" r="${half}" ${look}/>`;
+  if (task.kind === "right") {
+    return `<rect x="${task.x - half}" y="${task.y - half}" width="${task.size}" height="${task.size}" rx="4" ${look}/>`;
+  }
+  if (task.kind === "drag") {
+    const room = half + 16;
+
+    return `<rect x="${task.goal.x - room}" y="${task.goal.y - room}" width="${2 * room}" height="${2 * room}" rx="10"
+              fill="none" stroke="${ORANGE}" stroke-width="4" stroke-dasharray="12 8"/>
+            <rect x="${task.x - half}" y="${task.y - half}" width="${task.size}" height="${task.size}" rx="4" ${look}/>`;
+  }
+
+  const { x, y, width, height, row, offset } = task.list;
+  const rows = [];
+  for (let i = 0; i < ROWS; i++) {
+    const top = i * task.size - offset;
+
+    if (top > height || top < -task.size) continue;
+    rows.push(`<rect x="0" y="${top}" width="${width}" height="${task.size - 2}" fill="${i === row ? ORANGE : "#e4e7eb"}"/>
+               <text x="16" y="${top + 31}" fill="${i === row ? "#fff" : "#1f2933"}">${i === row ? "Click this row" : `Row ${i + 1}`}</text>`);
+  }
+  return `<svg x="${x}" y="${y}" width="${width}" height="${height}">${rows.join("")}</svg>
+          <rect x="${x}" y="${y}" width="${width}" height="${height}" fill="none" stroke="#52606d" stroke-width="2"/>
+          ${where === "here" ? "" : arrow(x + width - 44, where === "above" ? y + 40 : y + height - 40, where === "above" ? -1 : 1)}`;
+}
+
+// Points to where the orange row is.
+function arrow(x, y, way) {
+  return `<path d="M${x - 24} ${y - 14 * way} H${x + 24} L${x} ${y + 18 * way} Z" fill="${ORANGE}" stroke="#fff" stroke-width="3"/>`;
+}
+
+// How to do the task in hand, for the way that is in use.
+function how() {
+  const { round, device } = run;
+  const [one, two] = [keyName("switch1"), keyName("switch2")];
+  const kind = round.task.kind === "scroll" && round.row === "here" ? "click" : round.task.kind;
+
+  if (!device) {
+    return kind === "scroll" ? "Use the wheel, or two fingers on a touchpad. Keep the pointer over the list." :
+      "Do it the way you usually would.";
+  }
+  const away = round.task.list && round.row === "above" ? "away from you" : "towards you";
+  const mouse = {
+    click: "Click the mouse, or press",
+    right: "Right-click the mouse, or press",
+    drag: "Hold the mouse button or",
+    scroll: "Use the wheel or two fingers. Or hold",
+  };
+  const alone = { click: "Press", right: "Press", drag: "Hold", scroll: "Hold" };
+  const start = (byId("mouseButtons").checked ? mouse : alone)[kind];
+
+  return {
+    click: `${start} ${one}.`,
+    right: `${start} ${two} and let go.`,
+    drag: `${start} ${one}, move the mouse, then let go.`,
+    scroll: `${start} ${two} and slide the mouse ${away}.`,
+  }[kind];
+}
+
+function draw() {
+  const { round, device, practice } = run;
+
+  if (!round.task) return;
+  scene.innerHTML = shape(round.task, round.task.list && round.row);
+  byId("say").textContent = round.say;
+  byId("how").textContent = how();
+  byId("count").textContent = practice ? "Practice" : `${round.number} of ${round.total}`;
+  if (device) pointer.style.transform = `translate(${run.x}px, ${run.y}px)`;
+}
+
+function showResults() {
+  const seconds = (ms) => (ms === null ? "–" : `${(ms / 1000).toFixed(1)} s`);
+  const names = { click: "Click", right: "Right-click", drag: "Drag", scroll: "Scroll" };
+  const clean = (text) => text.replace(/[&<>"]/g, (mark) => `&#${mark.charCodeAt(0)};`);
+
+  byId("results").hidden = false;
+  byId("results").scrollTop = 0;
+  scene.innerHTML = "";
+  byId("count").textContent = "";
+  byId("how").textContent = "";
+  byId("say").textContent = runs.length ? "Results so far" : "PowerFinger laptop test";
+  if (!runs.length) return;
+  byId("table").innerHTML = `<table><tr><th>Person</th><th>Way</th>
+      ${ROUND.map((kind) => `<th>${names[kind]}</th>`).join("")}
+      <th>Missed</th><th>Repeated</th><th>Dropped</th><th>Slip</th><th>Done</th></tr>
+    ${runs.map((one) => {
+      const sum = summarise(one.results);
+      const way = [WAYS[one.way], one.steady && `Steady ${one.steady}`, clean(one.using),
+                   one.pretendShake && "pretend shake"].filter(Boolean).join(", ");
+
+      return `<tr><td>${clean(one.person)}</td><td>${way}</td>
+        ${ROUND.map((kind) => `<td>${seconds(sum.times[kind])}</td>`).join("")}
+        <td>${sum.misses}</td><td>${sum.repeats}</td><td>${sum.drops}</td><td>${sum.slip} px</td><td>${sum.done} of 20</td></tr>`;
+    }).join("")}</table>
+    <p class="soft">Lower is better, except for Done. Times are the middle one of each kind. Slip is the furthest the
+      pointer moved between pressing and letting go of a click.</p>
+    <p class="soft">One round is not enough to judge by. Look for differences that come back.</p>`;
+}
+
+/* ---- Saving ---- */
+
+byId("save").addEventListener("click", () => {
+  const file = { version: 1, notes: byId("notes").value, runs };
+  const link = document.createElement("a");
+
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(file)], { type: "application/json" }));
+  link.download = `powerfinger-${new Date().toISOString().slice(0, 16).replace(":", "")}.json`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  saved = true;
+});
+
+showSettings();
+showResults();
+</script>
+</html>
