@@ -57,7 +57,7 @@ function busyHands(device) {
   for (let ms = 5; ms < 9000; ms += 1 + next(12)) {
     device.input(ms + next(10) / 10, "move", next(21) - 9 + 0.25, next(21) - 9);
     if (next(30) === 0) device.input(ms, ["switch1", "switch2", "mouseLeft"][next(3)], next(2) === 0);
-    if (next(90) === 0) device.input(ms, "wheel", (next(100) - 50) / 40);
+    if (next(90) === 0) device.input(ms, "wheel", next(100) - 50);
     if (next(300) === 0) device.input(ms, "steady", next(100) / 100);
   }
 }
@@ -78,7 +78,7 @@ test("the screen's frame rate changes nothing", () => {
 });
 
 test("a saved recording plays back exactly", () => {
-  const device = new Device(core, { ...PLAIN, speed: 0.63, holdStill: 0.8 });
+  const device = new Device(core, { ...PLAIN, speed: 0.63, holdStill: 0.8, shake: 0.4 });
 
   busyHands(device);
   const events = device.run(10000);
@@ -100,18 +100,62 @@ test("input is used in the order it happened, not the order it arrived", () => {
   assert.deepEqual(play(true), play(false));
 });
 
-test("part counts and part wheel steps add up", () => {
+test("part counts add up", () => {
   const device = new Device(core, PLAIN);
 
   for (let ms = 1; ms <= 1000; ms++) {
     device.input(ms, "move", 0.1, -0.3);
-    device.input(ms, "wheel", -0.01);
   }
   const events = device.run(1500);
   assert.equal(device.now, 1500);
   assert.ok(Math.abs(total(events, "dx") - 100) <= 1);
   assert.ok(Math.abs(total(events, "dy") + 300) <= 1);
-  assert.ok(Math.abs(total(events, "steps") + 10) <= 1);
+});
+
+test("the smallest turn of the wheel scrolls at once", () => {
+  const device = new Device(core, PLAIN);
+  device.input(10, "wheel", -4);
+  assert.deepEqual(device.run(20), [{ ms: 10, type: "scroll", pixels: -4 }]);
+
+  const off = new Device(core, { ...PLAIN, mouseButtons: false });
+  off.input(10, "wheel", -4);
+  assert.deepEqual(off.run(500), []);
+});
+
+test("holding switch 2 and sliding away scrolls up", () => {
+  for (const [slide, wanted] of [[-1, -500], [1, 500]]) {
+    const device = new Device(core, PLAIN);
+
+    device.input(10, "switch2", true);
+    for (let i = 0; i < 230; i++) device.input(100 + i, "move", 0, slide);
+    device.input(600, "switch2", false);
+    const events = device.run(2000);
+    assert.equal(total(events, "pixels"), wanted);
+    assert.equal(total(events, "dy"), 0);
+    assert.equal(shown(events), "");
+  }
+});
+
+test("a pretend shake wobbles around the hand, and Steady cuts it", () => {
+  const swing = (settings) => {
+    const device = new Device(core, { ...PLAIN, ...settings });
+    let x = 0, least = 0, most = 0;
+
+    for (const { dx = 0, ms } of device.run(6000)) {
+      x += dx;
+      if (ms > 1000) [least, most] = [Math.min(least, x), Math.max(most, x)];
+    }
+    return { least, most };
+  };
+  const loose = swing({ shake: 1 });
+  assert.ok(loose.most > 30 && loose.most <= 40 && loose.least < -30 && loose.least >= -40);
+  const steadied = swing({ shake: 1, steady: 1 });
+  assert.ok(steadied.most - steadied.least < 0.4 * (loose.most - loose.least));
+  assert.deepEqual(swing({ shake: 0 }), { least: 0, most: 0 });
+
+  const stopped = new Device(core, { ...PLAIN, shake: 1 });
+  stopped.input(1000, "shake", 0);
+  assert.ok(Math.abs(total(stopped.run(3000), "dx")) <= 1);
 });
 
 test("each switch and button reaches the core", () => {

@@ -73,7 +73,7 @@ test("everything fits and starts out of reach, in any window", () => {
         if (task.list) {
           const { y } = aim(task);
           assert.ok(y < task.list.y || y > task.list.y + task.list.height);
-          assert.match(task.say, y < task.list.y ? /^Scroll up / : /^Scroll down /);
+          assert.match(round.say, y < task.list.y ? /^Scroll up / : /^Scroll down /);
           assert.ok(task.list.row >= 0 && task.list.row < ROWS);
         }
         hand.finish();
@@ -166,7 +166,13 @@ test("the list stops at its ends, and only the orange row counts", () => {
   assert.equal(list.offset, 0);
   hand.do("scroll", {}, { pixels: 99999 });
   assert.equal(list.offset, ROWS * size - list.height);
+  // The words follow the list, even after going too far.
+  hand.do("scroll", {}, { pixels: (list.row + 2) * size - list.offset });
+  assert.match(round.say, /^Scroll up /);
+  hand.do("scroll", {}, { pixels: -99999 });
+  assert.match(round.say, /^Scroll down /);
   hand.do("scroll", {}, { pixels: (list.row - 3) * size - list.offset });
+  assert.equal(round.say, "Click the orange row");
   const at = aim(round.task);
   hand.click({ x: at.x, y: at.y + size }, "left");
   hand.click({ x: at.x, y: at.y - size }, "left");
@@ -222,7 +228,7 @@ function person(settings, shake) {
     if (ms % 150 === 0) seen = { x, y };
     wait -= 1;
     if (hidden) {
-      if (ms % 100 === 0) device.input(ms, "wheel", goal.y < task.list.y + 10 ? 0.5 : -0.5);
+      if (ms % 100 === 0) device.input(ms, "wheel", goal.y < task.list.y + 10 ? -50 : 50);
     } else if (wait <= 0) {
       const across = goal.x - seen.x, along = goal.y - seen.y;
       const far = Math.hypot(across, along);
@@ -251,7 +257,7 @@ function person(settings, shake) {
         y = Math.max(0, Math.min(ROOM.height - 1, y + event.dy));
       }
       if (event.button === "left") down = event.type === "down";
-      round.handle({ ...event, x, y, pixels: -(event.steps ?? 0) * 100 });
+      round.handle({ ...event, x, y });
     }
     dragging = down && round.task?.kind === "drag" && !!round.task.pressed;
   }

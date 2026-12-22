@@ -81,7 +81,7 @@ const look = () => ask(`(() => {
   return {
     say, count: document.getElementById("count").textContent,
     goal: say.startsWith("Drag") ? middle(all("rect")[0]) : null,
-    at: say.startsWith("Drag") ? middle(all("rect")[1]) : say.startsWith("Scroll") ? middle(row) : middle(all("circle")[0] ?? all("rect")[0]),
+    at: say.startsWith("Drag") ? middle(all("rect")[1]) : list ? middle(row) : middle(all("circle")[0] ?? all("rect")[0]),
     list: list && { top: list.top, bottom: list.bottom, first: Number(all("text")[0].textContent.slice(4)) || 1 },
     tip: { x: tip.x, y: tip.y },
   };
@@ -92,7 +92,7 @@ const look = () => ask(`(() => {
 const finished = (count) => until(`document.getElementById("count").textContent !== "${count}"`);
 const redrawn = () => ask("new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(() => done(true))))");
 
-const table = () => ask(`[...document.querySelectorAll("#results tr")].slice(1).map((row) => [...row.children].map((one) => one.textContent))`);
+const table = () => ask(`[...document.querySelectorAll("#table tr")].slice(1).map((row) => [...row.children].map((one) => one.textContent))`);
 
 before(async () => {
   if (skip) return;
@@ -122,7 +122,7 @@ before(async () => {
   await send("Page.enable");
   await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: folder });
   await send("Page.navigate", { url: PAGE });
-  await until(`document.querySelector("#results p") !== null`);
+  await until(`document.querySelector("[data-switch]")?.textContent`);
   await send("Page.bringToFront"); // only the front window may take the mouse
   await until("document.hasFocus()");
 });
@@ -180,7 +180,6 @@ async function guide(target) {
 }
 
 test("PowerFinger takes the mouse, and does every task with switches", limits, async () => {
-  await ask(`(() => { const dial = document.querySelector('[data-dial="steady"] input'); dial.value = 0; dial.dispatchEvent(new Event("input")); })()`);
   await choose("powerfinger");
   await until(`document.pointerLockElement?.id === "arena"`);
   assert.equal(await ask(`document.getElementById("warning").textContent`), "");
@@ -223,6 +222,7 @@ test("PowerFinger takes the mouse, and does every task with switches", limits, a
   }
   const rows = await table();
   assert.equal(rows.length, 2);
+  assert.equal(rows[1][1], "PowerFinger, Steady Off, own mouse");
   assert.deepEqual(rows[1].slice(6), ["0", "0", "0", "0 px", "20 of 20"]);
   assert.equal(await ask("document.pointerLockElement"), null);
   assert.deepEqual(problems, []);
@@ -247,7 +247,7 @@ test("any key can be a switch, and two switches never share one", limits, async 
   assert.deepEqual(await shown(), ["Key: 1", "Key: 2", "Key: 3"]);
 });
 
-test("switch 3 holds the pointer, the arrow keys turn dials, and Esc stops", limits, async () => {
+test("switch 3 holds the pointer, letters turn dials, arrows don't, and Esc stops", limits, async () => {
   await wait(1500); // browsers make a page wait before it takes the mouse again
   await choose("practice");
   await until(`document.pointerLockElement?.id === "arena"`);
@@ -263,8 +263,13 @@ test("switch 3 holds the pointer, the arrow keys turn dials, and Esc stops", lim
   await wait(60);
   assert.ok(Math.abs((await look()).tip.x - tip.x - 50) <= 1);
 
-  await key("keyDown", "ArrowUp"); // Speed, from 50 to 100
-  for (let i = 0; i < 9; i++) await key("keyDown", "ArrowUp");
+  const dial = (name) => ask(`document.querySelector('[data-dial="${name}"] output').value`);
+  await key("keyDown", "ArrowUp");
+  await key("keyDown", "ArrowDown");
+  await key("keyDown", "ArrowUp");
+  assert.equal(await dial("speed"), "× 1.00");
+  for (let i = 0; i < 10; i++) await key("keyDown", "KeyQ", "q"); // from 50 to 100
+  assert.equal(await dial("speed"), "× 4.00");
   await wait(40);
   await moveTo(mouse.x - 50, mouse.y);
   await wait(60);
@@ -273,6 +278,47 @@ test("switch 3 holds the pointer, the arrow keys turn dials, and Esc stops", lim
   await key("keyDown", "Escape");
   await until(`document.getElementById("say").textContent === "Results so far"`);
   assert.equal((await table()).length, 2); // practice isn't kept
+  assert.deepEqual(problems, []);
+});
+
+test("the scroll task says what to do, and answers the smallest turn of the wheel", limits, async () => {
+  await wait(1500);
+  await choose("practice");
+  await until(`document.pointerLockElement?.id === "arena"`);
+  for (let i = 0; i < 3; i++) await key("keyDown", "KeyN", "n");
+  await redrawn();
+  const state = () => ask(`({ say: document.getElementById("say").textContent, how: document.getElementById("how").textContent,
+    top: document.querySelector("#scene svg rect").getAttribute("y"), arrow: !!document.querySelector("#scene > path") })`);
+  const first = await state();
+  const up = first.say.startsWith("Scroll up");
+  assert.match(first.say, /^Scroll (up|down) until you see an orange row$/);
+  assert.match(first.how, up ? /hold 2 and slide the mouse away from you/ : /hold 2 and slide the mouse towards you/);
+  assert.ok(first.arrow);
+
+  const turn = (pixels) => send("Input.dispatchMouseEvent",
+    { type: "mouseWheel", x: mouse.x, y: mouse.y, deltaX: 0, deltaY: up ? -pixels : pixels });
+  await turn(4);
+  await wait(60);
+  await redrawn();
+  assert.notEqual((await state()).top, first.top);
+  for (let i = 0; i < 40 && (await state()).say.startsWith("Scroll"); i++) {
+    await turn(40);
+    await redrawn();
+  }
+  const last = await state();
+  assert.deepEqual([last.say, last.how, last.arrow], ["Click the orange row", "Click the mouse, or press 1.", false]);
+
+  for (let i = 0; i < 6; i++) await key("keyDown", "KeyR", "r");
+  await wait(60);
+  const spots = new Set();
+  for (let i = 0; i < 12; i++) {
+    spots.add((await look()).tip.x);
+    await wait(20);
+  }
+  assert.ok(spots.size > 5); // it shakes by itself
+  for (let i = 0; i < 6; i++) await key("keyDown", "KeyF", "f");
+  await key("keyDown", "Escape");
+  await until("!document.pointerLockElement");
   assert.deepEqual(problems, []);
 });
 
@@ -299,6 +345,7 @@ test("saved results replay to the same clicks", limits, async () => {
     [["normal", "A", true], ["powerfinger", "A", true], ["normal", "A", true]]);
   assert.equal(runs[1].acceleration, "off");
   assert.equal(notes, "n");
+  assert.deepEqual([runs[1].steady, runs[1].pretendShake, runs[0].steady], ["Off", 0, undefined]);
 
   const core = await loadCore(readFileSync(new URL("../../build/laptop/core.wasm", import.meta.url)));
   const events = replay(core, runs[1].input, runs[1].input.at(-1)[0] + 1000);

@@ -9,11 +9,6 @@ const TARGETS = {
   drag: [64, 64, 64, 64],
   scroll: [48, 48, 48],
 };
-const SAY = {
-  click: "Click the circle",
-  right: "Right-click the square",
-  drag: "Drag the box into the outline",
-};
 
 // How far each target is from the last, as a share of the shorter side.
 const DISTANCES = [0.3, 0.6, 0.45, 0.75];
@@ -74,7 +69,6 @@ export class Round {
     this.task = {
       kind,
       size,
-      say: SAY[kind],
       started: ms,
       pressed: null, // where the button went down on the target
       score: { kind, size, misses: 0, repeats: 0, drops: 0, slip: 0 },
@@ -117,8 +111,6 @@ export class Round {
     const down = this.random() < 0.5;
     const rows = Math.floor(height / this.task.size);
     const row = 14 + Math.floor(this.random() * 6);
-
-    this.task.say = `Scroll ${down ? "down" : "up"} to the orange row, then click it`;
     this.task.list = {
       x: (this.width - width) / 2,
       y: (this.height - height) / 2,
@@ -129,6 +121,25 @@ export class Round {
       offset: down ? 0 : (ROWS - rows) * this.task.size,
     };
     this.last = { x: this.width / 2, y: this.height / 2 };
+  }
+
+  // Where the orange row is: "above" or "below" the part on show, or "here".
+  get row() {
+    const { list, size } = this.task;
+    const middle = (list.row + 0.5) * size - list.offset;
+
+    return middle < 0 ? "above" : middle > list.height ? "below" : "here";
+  }
+
+  // What to do now.
+  get say() {
+    switch (this.task.kind) {
+      case "click": return "Click the circle";
+      case "right": return "Right-click the square";
+      case "drag": return "Drag the box into the outline";
+    }
+    return { above: "Scroll up until you see an orange row", below: "Scroll down until you see an orange row",
+             here: "Click the orange row" }[this.row];
   }
 
   onTarget({ x, y }) {

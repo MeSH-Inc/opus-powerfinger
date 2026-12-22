@@ -17,8 +17,10 @@
   p { margin: 0 0 8px; }
   .soft { color: var(--soft); font-size: 14px; }
   .pair { display: flex; justify-content: space-between; gap: 12px; align-items: center; margin: 6px 0; }
-  .dial { display: grid; grid-template-columns: 1fr auto; margin: 10px 0; padding-left: 8px; border-left: 3px solid transparent; }
-  .dial.chosen { border-color: var(--orange); }
+  .dial { display: grid; grid-template-columns: 1fr auto; margin: 8px 0; }
+  .dial small { grid-column: 1 / 3; color: var(--soft); font-size: 14px; }
+  .dial small span { white-space: nowrap; }
+  kbd { font: inherit; padding: 0 5px; border: 1px solid #7b8794; border-radius: 4px; background: #fff; }
   .dial input { grid-column: 1 / 3; width: 100%; accent-color: var(--blue); }
   input[type="text"], textarea { font: inherit; width: 100%; padding: 6px 8px; border: 1px solid #7b8794; border-radius: 6px; }
   .pair input[type="text"] { width: 170px; }
@@ -31,20 +33,27 @@
   .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   :focus-visible { outline: 3px solid var(--orange); outline-offset: 2px; }
   #stage { display: grid; grid-template-rows: auto 1fr; min-width: 0; min-height: 0; }
-  #bar { display: flex; gap: 20px; align-items: center; min-height: 64px; padding: 8px 20px; border-bottom: 1px solid var(--line); }
-  #say { font-size: 24px; font-weight: 600; flex: 1; }
+  #bar { display: flex; gap: 20px; align-items: center; height: 84px; overflow: hidden; padding: 0 20px; border-bottom: 1px solid var(--line); }
+  #ask { flex: 1; }
+  #say { font-size: 24px; font-weight: 600; }
+  #how:empty { display: none; }
+  #count { white-space: nowrap; }
   #light { width: 18px; height: 18px; border-radius: 50%; border: 2px solid var(--soft); }
   #light.on { background: var(--orange); border-color: var(--orange); }
   #arena { position: relative; overflow: hidden; background: #fff; user-select: none; }
   #arena svg { position: absolute; inset: 0; width: 100%; height: 100%; }
   #arena text { font-size: 20px; }
   #pointer { pointer-events: none; }
-  #results { position: absolute; inset: 0; overflow: auto; padding: 24px; background: #fff; }
+  #results { position: absolute; inset: 0; overflow: auto; padding: 8px 24px 24px; background: #fff; }
   table { border-collapse: collapse; margin: 12px 0; }
   th, td { text-align: right; white-space: nowrap; padding: 6px 8px; border-bottom: 1px solid var(--line); }
   th:nth-child(-n+2), td:nth-child(-n+2) { text-align: left; }
   td:nth-child(2) { white-space: normal; }
-  #warning { color: #a33a00; font-weight: 600; }
+  #guide td, #guide th { text-align: left; white-space: normal; }
+  #results h2, #results p, #guide { max-width: 720px; }
+  #results h2 { font-size: 18px; }
+  #warning { max-width: 260px; color: #a33a00; font-size: 14px; font-weight: 600; }
+  #warning:empty { display: none; }
   [hidden] { display: none !important; }
 </style>
 
@@ -59,14 +68,21 @@
   <p class="soft">Use a letter, not a name.</p>
 
   <h2>PowerFinger settings</h2>
-  <label class="dial" data-dial="speed"><span>Speed</span><output></output><input type="range" min="0" max="100" value="50"></label>
-  <label class="dial" data-dial="steady"><span>Steady</span><output></output><input type="range" min="0" max="100" value="50"></label>
-  <label class="dial" data-dial="holdStill"><span>Hold still to click</span><output></output><input type="range" min="0" max="100" value="0"></label>
+  <label class="dial" data-dial="speed"><span>Speed</span><output></output><input type="range" min="0" max="100" value="50">
+    <small>How far the pointer goes. <span>Keys <kbd>Q</kbd> <kbd>A</kbd></span></small></label>
+  <label class="dial" data-dial="steady"><span>Steady</span><output></output><input type="range" min="0" max="100" value="0">
+    <small>Smooths a shake, but trails behind. <span>Keys <kbd>W</kbd> <kbd>S</kbd></span></small></label>
+  <label class="dial" data-dial="holdStill"><span>Hold still to click</span><output></output><input type="range" min="0" max="100" value="0">
+    <small>Clicks by itself when you stop. <span>Keys <kbd>E</kbd> <kbd>D</kbd></span></small></label>
   <label class="pair">Mouse buttons <input type="checkbox" id="mouseButtons" checked></label>
   <label class="pair">Drag lock <input type="checkbox" id="dragLock"></label>
   <div class="pair"><span>Switch 1: click</span><button type="button" data-switch="switch1"></button></div>
   <div class="pair"><span>Switch 2: right-click</span><button type="button" data-switch="switch2"></button></div>
   <div class="pair"><span>Switch 3: move hand</span><button type="button" data-switch="switch3"></button></div>
+
+  <h2>For a steady hand</h2>
+  <label class="dial" data-dial="shake"><span>Pretend shake</span><output></output><input type="range" min="0" max="100" value="0">
+    <small>Made up. Only shakes PowerFinger. <span>Keys <kbd>R</kbd> <kbd>F</kbd></span></small></label>
 
   <h2>Notes</h2>
   <textarea id="notes" rows="3" aria-label="Notes"></textarea>
@@ -84,8 +100,12 @@
 
 <main id="stage">
   <div id="bar">
-    <div id="say" role="status">Set it up on the left, then start</div>
+    <div id="ask">
+      <div id="say" role="status">PowerFinger laptop test</div>
+      <div id="how"></div>
+    </div>
     <div id="warning" role="alert"></div>
+    <div id="keys" class="soft" hidden><kbd>N</kbd> skips<br><kbd>Esc</kbd> stops</div>
     <div id="count"></div>
     <div id="light" title="On while a drag is locked"></div>
   </div>
@@ -94,7 +114,36 @@
     <svg aria-hidden="true" id="pointer" hidden>
       <path d="M0 0 V24 L6 18.5 L10 28 L14.5 26 L10.5 17 H18.5 Z" fill="#1f2933" stroke="#fff" stroke-width="2"/>
     </svg>
-    <div id="results"></div>
+    <div id="results">
+      <div id="table"></div>
+
+      <h2>What this is for</h2>
+      <p>PowerFinger is meant to be a small box that plugs in between a mouse and a computer. It is for people who can
+        move a mouse but can't use it comfortably or accurately, because their hand shakes or tires, or because
+        clicking knocks the pointer off the target.</p>
+      <p>The box doesn't exist yet. This page behaves the way it would, so we can find out whether it helps before
+        building one.</p>
+      <p><b>If your hand is steady, your own mouse should win.</b> To feel what the box is for, click Practise, turn up
+        Pretend shake with <kbd>R</kbd>, then turn up Steady with <kbd>W</kbd>.</p>
+
+      <h2>How to do each task with PowerFinger</h2>
+      <table id="guide">
+        <tr><th>Task</th><th>With the mouse</th><th>With a switch</th></tr>
+        <tr><td>Click</td><td>Left button</td><td>Press <kbd data-key="switch1"></kbd></td></tr>
+        <tr><td>Right-click</td><td>Right button</td><td>Press <kbd data-key="switch2"></kbd> and let go</td></tr>
+        <tr><td>Drag</td><td>Hold the left button and move</td><td>Hold <kbd data-key="switch1"></kbd> and move the mouse</td></tr>
+        <tr><td>Scroll</td><td>Wheel, or two fingers on a touchpad</td><td>Hold <kbd data-key="switch2"></kbd> and slide the
+          mouse. Away from you goes up, towards you goes down</td></tr>
+        <tr><td>Move your hand, not the pointer</td><td>Lift the mouse</td><td>Hold <kbd data-key="switch3"></kbd></td></tr>
+      </table>
+
+      <h2>Doing the test</h2>
+      <p>Practise first. Then do one round with the normal pointer and one with PowerFinger, and compare them. Swap which
+        goes first each time. A round has 20 short tasks.</p>
+      <p>To try SteadyMouse or an AMAneo box, turn it on and do a round with the normal pointer.</p>
+      <p>The keys stand in for PowerFinger's switches. To use a switch adapter, click a switch's key on the left and then
+        press that switch. An adapter that sends a mouse click already works as the left button.</p>
+    </div>
   </div>
 </main>
 

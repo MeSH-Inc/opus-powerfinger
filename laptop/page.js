@@ -9,15 +9,20 @@ const scene = byId("scene");
 const pointer = byId("pointer");
 
 const core = await loadCore(CORE);
-const DIALS = ["speed", "steady", "holdStill"];
-const SCROLL_PIXELS = 100; // how far one wheel step moves the list
+const DIALS = ["speed", "steady", "holdStill", "shake"];
+// The arrow keys are left alone, because people press them to scroll.
+const TURNS = {
+  q: ["speed", 5], a: ["speed", -5],
+  w: ["steady", 5], s: ["steady", -5],
+  e: ["holdStill", 5], d: ["holdStill", -5],
+  r: ["shake", 5], f: ["shake", -5],
+};
 const keys = { switch1: "Digit1", switch2: "Digit2", switch3: "Digit3" };
 const WAYS = { powerfinger: "PowerFinger", normal: "Normal pointer" };
 
 const runs = []; // finished rounds
 let run = null; // the one going on
 let choosing = null; // the switch waiting for its key
-let chosenDial = 0;
 let saved = true;
 
 /* ---- Settings ---- */
@@ -38,30 +43,33 @@ function dialMeaning(name) {
   const value = dialValue(name);
   const above = (value - 0.05) / 0.95;
 
+  if (name === "shake") return value ? `${Math.round(value * 100)}%` : "Off";
   if (name === "speed") return `× ${(0.25 * 16 ** value).toFixed(2)}`;
   if (above <= 0) return "Off";
   if (name === "steady") return `${Math.round(above * 100)}%`;
   return `${(2 - 1.5 * above).toFixed(1)} s`;
 }
 
-function showSettings() {
-  DIALS.forEach((name, index) => {
-    const label = document.querySelector(`[data-dial="${name}"]`);
+const keyName = (name) => keys[name].replace(/^(Key|Digit)/, "");
 
-    label.querySelector("output").value = dialMeaning(name);
-    label.classList.toggle("chosen", run?.device !== undefined && index === chosenDial);
-  });
+function showSettings() {
+  for (const name of DIALS) {
+    document.querySelector(`[data-dial="${name}"] output`).value = dialMeaning(name);
+  }
   for (const button of document.querySelectorAll("[data-switch]")) {
     const name = button.dataset.switch;
 
-    button.textContent = choosing === name ? "Press it now" :
-      `Key: ${keys[name].replace(/^(Key|Digit)/, "")}`;
+    button.textContent = choosing === name ? "Press it now" : `Key: ${keyName(name)}`;
   }
+  for (const place of document.querySelectorAll("[data-key]")) place.textContent = keyName(place.dataset.key);
 }
 
 for (const name of DIALS) {
   dialInput(name).addEventListener("input", () => {
-    run?.device?.input(clock(), name, dialValue(name));
+    if (run?.device) {
+      run.device.input(clock(), name, dialValue(name));
+      run.shake = Math.max(run.shake, dialValue("shake"));
+    }
     showSettings();
   });
 }
@@ -126,7 +134,10 @@ async function start(way, practice) {
     path: [], // the normal pointer: [ms, name, x, y]
     held: new Set(),
   };
-  if (way === "powerfinger") run.device = new Device(core, settings());
+  if (way === "powerfinger") {
+    run.device = new Device(core, settings());
+    run.shake = dialValue("shake");
+  }
   byId("results").hidden = true;
   pointer.toggleAttribute("hidden", way !== "powerfinger");
   setBusy(true);
@@ -140,6 +151,7 @@ function setBusy(busy) {
     if (box.type !== "range") box.disabled = busy;
   }
   byId("save").disabled = busy || !runs.length;
+  byId("keys").hidden = !busy;
   showSettings();
 }
 
@@ -161,6 +173,7 @@ function stop() {
       width: finished.width,
       height: finished.height,
       acceleration: finished.acceleration,
+      ...(device && { steady: dialMeaning("steady"), pretendShake: finished.shake }),
       finished: round.done,
       results: round.results,
       input: device ? device.log : finished.path,
@@ -230,20 +243,16 @@ document.addEventListener("wheel", (event) => {
   const pixels = event.deltaMode === 0 ? event.deltaY : event.deltaY * (event.deltaMode === 1 ? 33 : 480);
 
   event.preventDefault();
-  if (run.device) run.device.input(clock(event.timeStamp), "wheel", -pixels / SCROLL_PIXELS);
+  if (run.device) run.device.input(clock(event.timeStamp), "wheel", pixels);
   else tell(event, "scroll", { pixels });
 }, { passive: false });
 
-function turnDial(code) {
-  if (code === "ArrowLeft" || code === "ArrowRight") {
-    chosenDial = (chosenDial + (code === "ArrowRight" ? 1 : DIALS.length - 1)) % DIALS.length;
-  } else {
-    const input = dialInput(DIALS[chosenDial]);
+function turnDial([name, amount]) {
+  const input = dialInput(name);
 
-    input.value = Number(input.value) + (code === "ArrowUp" ? 5 : -5);
-    input.dispatchEvent(new Event("input"));
-  }
-  showSettings();
+  input.value = Number(input.value) + amount;
+  input.dispatchEvent(new Event("input"));
+  input.parentElement.scrollIntoView({ block: "nearest" });
 }
 
 document.addEventListener("keydown", (event) => {
@@ -270,9 +279,8 @@ document.addEventListener("keydown", (event) => {
   } else if (event.code === "KeyN" && !event.repeat) {
     run.round.skip(clock());
     if (run.round.done) stop();
-  } else if (run.device && event.code.startsWith("Arrow")) {
-    event.preventDefault();
-    turnDial(event.code);
+  } else if (run.device && event.key.toLowerCase() in TURNS) {
+    turnDial(TURNS[event.key.toLowerCase()]);
   }
 });
 document.addEventListener("keyup", (event) => {
@@ -309,7 +317,7 @@ function frame() {
       } else if (event.type === "light") {
         byId("light").classList.toggle("on", event.on);
       }
-      handle({ ...event, x: run.x, y: run.y, pixels: -(event.steps ?? 0) * SCROLL_PIXELS });
+      handle({ ...event, x: run.x, y: run.y });
       if (!run) return;
     }
   }
@@ -322,7 +330,7 @@ function frame() {
 const ORANGE = "#d9641f";
 const BLUE = "#2f6f9f";
 
-function shape(task) {
+function shape(task, where) {
   const half = task.size / 2;
   const look = `fill="${task.pressed ? ORANGE : BLUE}"`;
 
@@ -348,50 +356,80 @@ function shape(task) {
                <text x="16" y="${top + 31}" fill="${i === row ? "#fff" : "#1f2933"}">${i === row ? "Click this row" : `Row ${i + 1}`}</text>`);
   }
   return `<svg x="${x}" y="${y}" width="${width}" height="${height}">${rows.join("")}</svg>
-          <rect x="${x}" y="${y}" width="${width}" height="${height}" fill="none" stroke="#52606d" stroke-width="2"/>`;
+          <rect x="${x}" y="${y}" width="${width}" height="${height}" fill="none" stroke="#52606d" stroke-width="2"/>
+          ${where === "here" ? "" : arrow(x + width - 44, where === "above" ? y + 40 : y + height - 40, where === "above" ? -1 : 1)}`;
+}
+
+// Points to where the orange row is.
+function arrow(x, y, way) {
+  return `<path d="M${x - 24} ${y - 14 * way} H${x + 24} L${x} ${y + 18 * way} Z" fill="${ORANGE}" stroke="#fff" stroke-width="3"/>`;
+}
+
+// How to do the task in hand, for the way that is in use.
+function how() {
+  const { round, device } = run;
+  const [one, two] = [keyName("switch1"), keyName("switch2")];
+  const kind = round.task.kind === "scroll" && round.row === "here" ? "click" : round.task.kind;
+
+  if (!device) {
+    return kind === "scroll" ? "Use the wheel, or two fingers on a touchpad. Keep the pointer over the list." :
+      "Do it the way you usually would.";
+  }
+  const away = round.task.list && round.row === "above" ? "away from you" : "towards you";
+  const mouse = {
+    click: "Click the mouse, or press",
+    right: "Right-click the mouse, or press",
+    drag: "Hold the mouse button or",
+    scroll: "Use the wheel or two fingers. Or hold",
+  };
+  const alone = { click: "Press", right: "Press", drag: "Hold", scroll: "Hold" };
+  const start = (byId("mouseButtons").checked ? mouse : alone)[kind];
+
+  return {
+    click: `${start} ${one}.`,
+    right: `${start} ${two} and let go.`,
+    drag: `${start} ${one}, move the mouse, then let go.`,
+    scroll: `${start} ${two} and slide the mouse ${away}.`,
+  }[kind];
 }
 
 function draw() {
   const { round, device, practice } = run;
 
   if (!round.task) return;
-  scene.innerHTML = shape(round.task);
-  byId("say").textContent = round.task.say;
+  scene.innerHTML = shape(round.task, round.task.list && round.row);
+  byId("say").textContent = round.say;
+  byId("how").textContent = how();
   byId("count").textContent = practice ? "Practice" : `${round.number} of ${round.total}`;
   if (device) pointer.style.transform = `translate(${run.x}px, ${run.y}px)`;
 }
 
 function showResults() {
-  const box = byId("results");
   const seconds = (ms) => (ms === null ? "–" : `${(ms / 1000).toFixed(1)} s`);
   const names = { click: "Click", right: "Right-click", drag: "Drag", scroll: "Scroll" };
   const clean = (text) => text.replace(/[&<>"]/g, (mark) => `&#${mark.charCodeAt(0)};`);
 
-  box.hidden = false;
+  byId("results").hidden = false;
+  byId("results").scrollTop = 0;
   scene.innerHTML = "";
   byId("count").textContent = "";
-  byId("say").textContent = runs.length ? "Results so far" : "Set it up on the left, then start";
-  if (!runs.length) {
-    box.innerHTML = `<p>A round has 20 short tasks: clicking, right-clicking, dragging and scrolling.</p>
-      <p>Do one round with the normal pointer and one with PowerFinger, then compare. Swap which goes first each time.</p>
-      <p>To try SteadyMouse or an AMAneo box, turn it on and do a round with the normal pointer.</p>
-      <p><b>Esc</b> stops. <b>N</b> skips a task. While PowerFinger is running, the left and right arrow keys
-        choose a dial, and up and down turn it.</p>
-      <p>To use a switch adapter, click a switch's key on the left and then press that switch.
-        An adapter that sends a mouse click already works as the mouse's left button.</p>`;
-    return;
-  }
-  box.innerHTML = `<table><tr><th>Person</th><th>Way</th>
+  byId("how").textContent = "";
+  byId("say").textContent = runs.length ? "Results so far" : "PowerFinger laptop test";
+  if (!runs.length) return;
+  byId("table").innerHTML = `<table><tr><th>Person</th><th>Way</th>
       ${ROUND.map((kind) => `<th>${names[kind]}</th>`).join("")}
       <th>Missed</th><th>Repeated</th><th>Dropped</th><th>Slip</th><th>Done</th></tr>
     ${runs.map((one) => {
       const sum = summarise(one.results);
+      const way = [WAYS[one.way], one.steady && `Steady ${one.steady}`, clean(one.using),
+                   one.pretendShake && "pretend shake"].filter(Boolean).join(", ");
 
-      return `<tr><td>${clean(one.person)}</td><td>${WAYS[one.way]}, ${clean(one.using)}</td>
+      return `<tr><td>${clean(one.person)}</td><td>${way}</td>
         ${ROUND.map((kind) => `<td>${seconds(sum.times[kind])}</td>`).join("")}
         <td>${sum.misses}</td><td>${sum.repeats}</td><td>${sum.drops}</td><td>${sum.slip} px</td><td>${sum.done} of 20</td></tr>`;
     }).join("")}</table>
-    <p class="soft">Times are the middle one of each kind. Slip is the furthest the pointer moved between pressing and letting go of a click.</p>
+    <p class="soft">Lower is better, except for Done. Times are the middle one of each kind. Slip is the furthest the
+      pointer moved between pressing and letting go of a click.</p>
     <p class="soft">One round is not enough to judge by. Look for differences that come back.</p>`;
 }
 

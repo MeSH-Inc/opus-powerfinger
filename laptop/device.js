@@ -13,6 +13,8 @@ const BITS = {
   computer: 128,
 };
 const DIAL_MAX = 65535;
+const STEP_PIXELS = 100; // how far a computer usually scrolls for one step
+const SHAKE_MAX = 40; // the biggest pretend shake, in counts each way
 
 // JavaScript's Math.max and Math.min pass on "not a number". C's don't.
 const MATH = {
@@ -35,19 +37,34 @@ export async function loadCore(bytes) {
   };
 }
 
+// A made-up shake, mostly near 6 Hz. It isn't taken from anyone's hand.
+function shakeAt(ms, size) {
+  const wave = (hertz, start) => Math.sin(2 * Math.PI * (hertz * ms / 1000 + start));
+
+  return {
+    dx: size * (0.8 * wave(5.7, 0) + 0.2 * wave(3.1, 0.3)),
+    dy: size * 0.6 * (0.8 * wave(6.3, 0.2) + 0.2 * wave(2.7, 0.6)),
+  };
+}
+
 function limit(value, most) {
   return Math.max(-most, Math.min(most, value));
 }
 
 export class Device {
   // Settings are speed, steady and holdStill from 0 to 1, and mouseButtons and
-  // dragLock as true or false.
+  // dragLock as true or false. A shake from 0 to 1 is added to the hand's own
+  // movement.
   constructor(core, settings) {
     this.core = core;
     this.now = 0; // whole milliseconds since it started
     this.waiting = []; // input that is due later
     this.log = []; // input as it was used: [ms, name, value, value]
-    this.moved = { dx: 0, dy: 0, wheel: 0 }; // not yet given to the core
+    this.moved = { dx: 0, dy: 0 }; // not yet given to the core
+    this.wheel = 0; // pixels
+    this.shake = 0; // the size asked for, and the size now
+    this.shaking = 0;
+    this.shaken = { dx: 0, dy: 0 };
     this.on = { computer: true };
     this.dials = {};
     this.was = { left: 0, right: 0, light: 0 };
@@ -57,7 +74,7 @@ export class Device {
     }
   }
 
-  // Names are "move" (across, down), "wheel" (steps), "away" (true or false),
+  // Names are "move" (across, down), "wheel" (pixels down), "away" (true or false),
   // or any switch or setting. Times are milliseconds since it started. Browsers
   // may report a press before the movement that led up to it, so time decides.
   input(ms, name, ...values) {
@@ -73,14 +90,25 @@ export class Device {
       this.moved.dx += first;
       this.moved.dy += second;
     } else if (name === "wheel") {
-      this.moved.wheel += first;
+      this.wheel += first;
     } else if (name === "away") {
       this.on.computer = !first;
     } else if (name in BITS) {
       this.on[name] = first;
+    } else if (name === "shake") {
+      this.shake = first * SHAKE_MAX;
     } else {
       this.dials[name] = Math.round(first * DIAL_MAX);
     }
+  }
+
+  // The browser has already turned the wheel into pixels, so it skips the core,
+  // which only passes it on or ignores it.
+  takeWheel() {
+    const pixels = this.on.mouseButtons && this.on.computer ? this.wheel : 0;
+
+    this.wheel = 0;
+    return pixels;
   }
 
   // Whole counts only. What is left over stays for the next call.
@@ -91,7 +119,7 @@ export class Device {
   }
 
   // Runs up to `ms`, one millisecond at a time, and returns what happened:
-  // {type: "move", dx, dy}, {type: "scroll", steps}, {type: "light", on},
+  // {type: "move", dx, dy}, {type: "scroll", pixels}, {type: "light", on},
   // or {type: "down" or "up", button: "left" or "right"}, each with its `ms`.
   run(ms) {
     const events = [];
@@ -100,17 +128,24 @@ export class Device {
       while (this.waiting.length && this.waiting[0][0] <= this.now) {
         this.use(this.waiting.shift());
       }
+      // It grows and fades over half a second, so it never makes the pointer jump.
+      this.shaking += limit(this.shake - this.shaking, SHAKE_MAX / 500);
+      const shake = shakeAt(this.now, this.shaking);
+      this.moved.dx += shake.dx - this.shaken.dx;
+      this.moved.dy += shake.dy - this.shaken.dy;
+      this.shaken = shake;
       let pressed = 0;
       for (const [name, bit] of Object.entries(BITS)) {
         pressed |= this.on[name] ? bit : 0;
       }
       const [dx, dy, steps, left, right, light] = this.core.step(
-        this.take("dx", 32767), this.take("dy", 32767), this.take("wheel", 127),
-        pressed, this.dials.speed, this.dials.steady, this.dials.holdStill, 1);
+        this.take("dx", 32767), this.take("dy", 32767), 0, pressed,
+        this.dials.speed, this.dials.steady, this.dials.holdStill, 1);
       const at = { ms: this.now };
+      const pixels = this.takeWheel() - steps * STEP_PIXELS;
 
       if (dx || dy) events.push({ ...at, type: "move", dx, dy });
-      if (steps) events.push({ ...at, type: "scroll", steps });
+      if (pixels) events.push({ ...at, type: "scroll", pixels });
       for (const [button, down] of [["left", left], ["right", right]]) {
         if (down !== this.was[button]) {
           events.push({ ...at, type: down ? "down" : "up", button });
