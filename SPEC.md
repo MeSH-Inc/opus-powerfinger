@@ -44,14 +44,18 @@ Clicks made by the device itself (6 and 7) hold the button for 50 ms. The pointe
 
 - A switch that is closed at power-up is treated as open until it opens. Puck click and Drag lock work from the start.
 - If USB disconnects or sleeps, release every button, clear any lock and throw movement away. When it comes back, start as at power-up.
+- If the program stops for half a second, it restarts, so a button can't stay down.
+- If a dial's signal wire comes loose, it reads as the lowest setting. A switch with a loose wire reads as open.
 - If the sensor fails, switches keep working, but hold still to click does not until the puck has moved again. Retry the sensor every second. The light blinks once a second, even during a locked drag.
 
 ## Software
 
 - `core/` holds all the behaviour above, in C11. It uses no heap, no hardware or Zephyr headers, and no clock of its own. Each call takes sensor counts, switch states, dial positions, elapsed time, and whether the sensor and USB are working. It returns pointer movement, scroll steps, buttons, the light state and when to retry the sensor.
 - It may be called every 1 to 10 ms. Calling it less often can make each timed rule run up to one interval later, and a switch change can be noticed one interval later still. Movement can differ by what the puck travels in that time. A press never counts on a single reading.
-- `firmware/` connects `core/` to the hardware, using Zephyr and the PMW3610 driver built into it. Nothing about behaviour lives here.
-- USB: standard mouse with two buttons, a wheel, 16-bit X and Y, and a 1 ms report interval. With Steady off, movement reaches USB within 20 ms.
+- `firmware/` connects `core/` to the hardware, using Zephyr. Nothing about behaviour lives here. It has its own small PMW3610 driver, because Zephyr's can't tell when the sensor has failed and can't restart it.
+- `make -C firmware test` runs the real firmware file in an emulated Pico, with a pretend sensor and computer. Passing doesn't prove the hardware.
+- USB: standard mouse with two buttons, a wheel, 16-bit X and Y, and a 1 ms report interval. With Steady off, movement reaches USB within 20 ms. A click and movement never share a report. If the computer is slow to ask, clicks wait in order and movement adds up.
+- The USB number (1209:0001) is one that pid.codes shares for private testing. Get our own before anyone outside the project has a unit.
 
 ## Hardware
 
@@ -69,24 +73,25 @@ Clicks made by the device itself (6 and 7) hold the button for 50 ms. The pointe
 
 | Signal | Pico pin |
 | --- | --- |
-| Sensor clock, chip select, motion | GP18, GP17, GP20 |
-| Sensor data | GP16 directly, and GP19 through 4.7 kΩ |
+| Sensor clock, chip select, data | GP18, GP17, GP16 |
 | Puck, switch 1, switch 2 | GP2, GP3, GP4, each to ground |
 | Drag lock, Puck click | GP5, GP6, each to ground when on |
 | Speed, Steady, Hold still | GP26, GP27, GP28 |
 | Light | GP25, on the board |
 
-The sensor uses one data wire and Zephyr's driver needs SPI mode 3. The Pico's single-wire driver supports only mode 0.
-Use its ordinary SPI hardware in full duplex at 250 kHz, with the resistor joining the two data pins.
-This comes from reading the Zephyr 4.4.3 source and has not been tried on hardware, so test it before anything else.
-If it fails, use a Seeed XIAO nRF52840.
+The puck's cable has six wires: power, ground, sensor clock, chip select, data and the puck's switch.
+
+The sensor sends and receives on one data wire, so the firmware works its three pins directly, in SPI mode 3 at about 170 kHz.
+It asks for movement every millisecond, so the sensor's motion pin stays unconnected.
+This works in the emulator but has not been tried on hardware, so test it before anything else.
+Then check which way the sensor faces, and set the signs at the top of `firmware/src/sensor.c` to match.
 
 ## Steps
 
 Finish each step before starting the next. Make no circuit board or CAD for a later step.
 
 1. **Core.** Done. `core/` and its tests run on a computer. Every numbered behaviour and failure rule has a test, including the limits. Tests pass with address and undefined-behaviour checks on.
-2. **Test unit.** One real unit moves, clicks, drags and scrolls on a computer. Record measured height, weight, press force, cable pull and delay here.
+2. **Test unit.** The firmware is written and tested in the emulator. There is no hardware yet. This step is done when one real unit moves, clicks, drags and scrolls on a computer. Record its measured height, weight, press force, cable pull and delay here.
 3. **Five people.** Each compares it with what they use now, and with an ordinary mouse plus a separate switch. Stop if fewer than three would keep it.
 4. **Our own boards.** Get a sensor quote and a patent check first.
 

@@ -49,7 +49,7 @@ How it is used:
 | Sensor | PixArt PMW3610 with its LM18 lens, on its own small board | Sold in the US today, and Zephyr already has a driver. A separate board lets us change sensor without redoing the rest |
 | Puck switch | 0.5 N or less, pressed by the whole top | The old research puts reliable C6 use at about this force |
 | Cable | Thin and soft, anchored at the base | No charging, no pairing, and the puck can't be lost off a tray |
-| Controller | Raspberry Pi Pico, in the base | $4, widely stocked, and its size doesn't matter there. The sensor needs one extra resistor to share its data wire |
+| Controller | Raspberry Pi Pico, in the base | $4, widely stocked, and its size doesn't matter there. The sensor connects straight to it |
 | Base | Two 3.5 mm jacks, three large dials, two slide switches, USB | Switch cables pull on the base and not on the puck |
 
 The height adds up on paper: 2.4 mm from desk to lens, 7.0 mm of lens and sensor, then 2.8 mm for the gap, travel and cap, or 12.2 mm in total.

@@ -7,4 +7,4 @@ Build from [SPEC.md](SPEC.md). [PROPOSAL.md](PROPOSAL.md) records why the design
 - **Measured means measured.** A hardware number counts as proven only when it was taken from a real part. Label everything else as an estimate.
 - **Spec first.** If the spec is wrong or silent, fix SPEC.md in the same commit and say so.
 - **Few documents.** Don't add design documents. Put lasting facts in SPEC.md.
-- **Test.** Run `make -C core` after any change to `core/`. It must pass with no warnings.
+- **Test.** Run `make -C core` after any change to `core/`, and `make -C firmware test` after any change to either folder. Both must pass with no warnings.
