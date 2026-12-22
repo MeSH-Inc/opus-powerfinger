@@ -2,7 +2,7 @@
 
 ![A shaky orange line leaves a mouse, goes through the PowerFinger box, and comes out as a much calmer blue line that reaches its target.](art/shaky-line.svg)
 
-*Concept picture. The shake is simulated, but the line is what PowerFinger's code really does to it.*
+*Concept animation, at real speed. The shake is simulated, but the line is what PowerFinger's code really does to it. The orange dot is the hand, and the pointer follows about a tenth of a second behind. It plays once, so reload the page to see it again.*
 
 PowerFinger is meant to be a small box that plugs in between any USB mouse and a computer. It steadies the pointer, holds it still during a click, and lets a person click with separate switches. The computer sees an ordinary mouse.
 

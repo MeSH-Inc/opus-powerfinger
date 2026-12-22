@@ -83,7 +83,7 @@ Clicks made by the device itself (6 and 7) hold the button for 50 ms, and freeze
 
 **Picture**
 
-- `art/` draws the picture in [README.md](README.md) from what `core/` really does to a made-up shake. Run `make -C art` after changing a rule. Keep the words "Concept" and "Simulated shake" on it until real people have tried the real thing.
+- `art/` draws the picture in [README.md](README.md) from what `core/` really does to a made-up shake, at real speed. It plays once, in under five seconds, and stays still for people who ask their computer for less motion. Run `make -C art` after changing a rule. Keep the words "Concept" and "Simulated shake" on it until real people have tried the real thing.
 
 Commit `e2c2e25` has firmware for the earlier puck, with a sensor driver, report queue and an emulated Pico to test in. Reuse from it what the base or puck needs.
 
