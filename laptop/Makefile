@@ -28,5 +28,9 @@ $(OUT)/native: test/native.c $(SOURCES) ../core/powerfinger.h Makefile
 test: $(PAGE) $(OUT)/native
 	node --test --test-timeout=60000 "test/*.test.mjs"
 
-.PHONY: test
+# Takes the computer's real cursor for a second or two. Ask whoever is using it.
+real-mouse: $(PAGE)
+	REAL_MOUSE=1 node --test --test-timeout=60000 test/page.test.mjs
+
+.PHONY: test real-mouse
 .DEFAULT_GOAL := $(PAGE)

@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: MIT
 // Uses the finished page in a real browser, with its own empty profile. It is
 // skipped if Chrome isn't there. Set CHROME to use another copy.
+//
+// When a page takes the mouse, Chrome moves, freezes and hides the computer's
+// real cursor, even if its own window is hidden. So these tests use a stand-in
+// for that step. The one test that takes the real cursor runs only when asked
+// for, with `make real-mouse`.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
@@ -16,7 +21,24 @@ const CHROME = process.env.CHROME ?? [
 ].find(existsSync);
 const PAGE = new URL("../../build/laptop-test.html", import.meta.url).href;
 const skip = CHROME ? false : "Chrome isn't installed";
-const limits = { skip, timeout: 45000 };
+const REAL = process.env.REAL_MOUSE === "1";
+const limits = { skip: skip || (REAL && "only the real mouse was asked for"), timeout: 45000 };
+const realLimits = { skip: skip || (!REAL && "takes the real cursor, so ask for it with make real-mouse"), timeout: 10000 };
+
+// Does what a page can see when it takes the mouse, and nothing else.
+const STAND_IN = `(() => {
+  let holder = null;
+  const change = (next) => {
+    holder = next;
+    setTimeout(() => document.dispatchEvent(new Event("pointerlockchange")));
+  };
+  Object.defineProperty(Document.prototype, "pointerLockElement", { get: () => holder });
+  Document.prototype.exitPointerLock = () => change(null);
+  Element.prototype.requestPointerLock = async function standIn(options) {
+    window.asked = options;
+    change(this);
+  };
+})()`;
 
 let chrome, folder, socket, calls = 0;
 const answers = new Map();
@@ -121,9 +143,19 @@ before(async () => {
   await send("Runtime.enable");
   await send("Page.enable");
   await send("Browser.setDownloadBehavior", { behavior: "allow", downloadPath: folder });
+  if (!REAL) await send("Page.addScriptToEvaluateOnNewDocument", { source: STAND_IN });
   await send("Page.navigate", { url: PAGE });
   await until(`document.querySelector("[data-switch]")?.textContent`);
-  await send("Page.bringToFront"); // only the front window may take the mouse
+  if (REAL) {
+    await send("Page.bringToFront"); // only the front window may take the mouse
+  } else {
+    await send("Emulation.setFocusEmulationEnabled", { enabled: true });
+    const inPlace = await ask("Element.prototype.requestPointerLock.name === 'standIn'");
+    if (!inPlace) {
+      chrome.kill("SIGKILL");
+      throw new Error("Stopped, because these tests would have taken the real cursor");
+    }
+  }
   await until("document.hasFocus()");
 });
 
@@ -166,6 +198,21 @@ test("a whole round with the normal pointer", limits, async () => {
   assert.deepEqual(problems, []);
 });
 
+// The window's edge is the edge of the desk. This holds switch 3 to move the
+// hand without the pointer, as a person would. Unless told where, the hand goes
+// to match the pointer, so it can reach everything the pointer can.
+async function reposition(to) {
+  const { x, y } = to ?? (await look()).tip;
+
+  await key("keyDown", "Digit3", "3");
+  await wait(40);
+  await moveTo(x, y);
+  await wait(40);
+  await key("keyUp", "Digit3");
+  await wait(340);
+}
+const onDesk = (x, y) => x > 5 && x < 1195 && y > 5 && y < 700;
+
 // Moves the hand until PowerFinger's own pointer is where it should be.
 async function guide(target) {
   for (let i = 0; i < 100; i++) {
@@ -173,16 +220,22 @@ async function guide(target) {
     const across = target.x - tip.x, down = target.y - tip.y;
 
     if (Math.hypot(across, down) < 4) return;
+    if (!onDesk(mouse.x + across, mouse.y + down)) {
+      await reposition();
+      continue;
+    }
     await moveTo(mouse.x + Math.round(across), mouse.y + Math.round(down));
     await wait(40);
   }
   throw new Error("The pointer never got there");
 }
 
-test("PowerFinger takes the mouse, and does every task with switches", limits, async () => {
+test("PowerFinger does every task with switches", limits, async () => {
   await choose("powerfinger");
   await until(`document.pointerLockElement?.id === "arena"`);
   assert.equal(await ask(`document.getElementById("warning").textContent`), "");
+  assert.deepEqual(await ask("window.asked"), { unadjustedMovement: true });
+  await reposition();
 
   const press = async (code) => {
     await key("keyDown", code, code.slice(-1));
@@ -194,6 +247,7 @@ test("PowerFinger takes the mouse, and does every task with switches", limits, a
     assert.ok(tried++ < 25, `stuck at ${JSON.stringify(seen)}`);
     if (seen.list) {
       // Hold switch 2 and slide until the row is there.
+      await reposition({ x: 600, y: seen.say.startsWith("Scroll up") ? 690 : 20 });
       await key("keyDown", "Digit2", "2");
       await wait(40);
       for (let i = 0; i < 100; i++) {
@@ -248,7 +302,6 @@ test("any key can be a switch, and two switches never share one", limits, async 
 });
 
 test("switch 3 holds the pointer, letters turn dials, arrows don't, and Esc stops", limits, async () => {
-  await wait(1500); // browsers make a page wait before it takes the mouse again
   await choose("practice");
   await until(`document.pointerLockElement?.id === "arena"`);
   const { tip } = await look();
@@ -282,7 +335,6 @@ test("switch 3 holds the pointer, letters turn dials, arrows don't, and Esc stop
 });
 
 test("the scroll task says what to do, and answers the smallest turn of the wheel", limits, async () => {
-  await wait(1500);
   await choose("practice");
   await until(`document.pointerLockElement?.id === "arena"`);
   for (let i = 0; i < 3; i++) await key("keyDown", "KeyN", "n");
@@ -352,4 +404,13 @@ test("saved results replay to the same clicks", limits, async () => {
   const presses = (which) => events.filter((one) => one.type === "down" && one.button === which).length;
   assert.equal(presses("left"), 17);
   assert.equal(presses("right"), 3);
+});
+
+test("Chrome hands over the real mouse with acceleration off, and gives it back", realLimits, async () => {
+  await choose("practice");
+  await until(`document.pointerLockElement?.id === "arena"`);
+  assert.equal(await ask(`document.getElementById("warning").textContent`), "");
+  await key("keyDown", "Escape");
+  await until("!document.pointerLockElement");
+  assert.deepEqual(problems, []);
 });
