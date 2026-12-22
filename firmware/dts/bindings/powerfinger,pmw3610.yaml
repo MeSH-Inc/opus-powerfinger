@@ -1,6 +1,0 @@
-# SPDX-License-Identifier: MIT
-description: PMW3610 sensor read by firmware/src/sensor.c
-
-compatible: "powerfinger,pmw3610"
-
-include: spi-device.yaml

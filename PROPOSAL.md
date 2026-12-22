@@ -1,14 +1,33 @@
 # Rebuild proposal
 
-Status: accepted by the owner on 2026-12-22. Build from [SPEC.md](SPEC.md). This file records why.
+Build from [SPEC.md](SPEC.md). This file records why.
+
+The owner accepted a puck-first design on 2026-12-22, and changed it to base first the same day, after an audit.
 
 ## Recommendation
 
-Build one product: a small wired puck that slides under a finger or hand, plugged into a base that stays still.
-The base takes standard 3.5 mm accessibility switches, so the person can click with whatever part of the body works best.
-The old ring and pen become printed tops for the same puck.
+Build one product: a box that sits between any USB mouse and the computer.
+It steadies the pointer, takes standard 3.5 mm accessibility switches for clicking, and keeps the pointer still while the person clicks.
+A small puck may follow, as one more mouse that plugs into it.
 
 ![Layout](layout.svg)
+
+## Why the base comes first
+
+- **It helps more people sooner.** Many people can already move some mouse, trackball or touchpad, but can't click or aim well with it.
+- **It can be tested without hardware.** Its behaviour can run on a laptop, with the person's own mouse.
+- **The puck had to succeed at everything at once.** The audit found that a resting finger could click it, a press near the edge would tip it, and its cable could drag it.
+- **It doesn't depend on one sensor.** The puck needed a part with thin supply.
+
+The audit also found click rules that were wrong for the people they were meant for. The main ones:
+
+| Old rule | What went wrong | New rule |
+| --- | --- | --- |
+| Distances were millimetres on the desk | 1 mm could be 126 pixels, so hold still clicked while the hand was moving | Distances are pointer distances |
+| A click restarted the steadying | Shake moved the pointer, or turned clicks into drags | Steadying keeps running |
+| Only pressing froze the pointer | Letting go of a drag could knock the item | Letting go freezes it too |
+| A small slip cancelled a right-click | The press did nothing | It right-clicks unless it scrolled |
+| Lifting the puck was the only way to reposition | People who can't grip can't lift | Switch 3 holds the pointer while the hand moves |
 
 ## Why the first version stalled
 
@@ -17,112 +36,89 @@ Its physical test records are all marked `not-run`, and its current boards are o
 
 Three choices caused most of the trouble:
 
-| Old choice | What it led to | New choice |
-| --- | --- | --- |
-| Put the battery, radio and sensor on a fingertip | About 10 mm of height for everything, a tippy shape, and separate battery, radio and fit problems | Only the sensor and one switch move |
-| Cap fitted parts at $15 for the ring | No charger, a battery that must be removed to charge, a sensor with no accepted quote, and custom contacts that fail at ±0.10 mm | Budget what one person really pays |
-| Ring, pen, puck, hub and test fixture together | Five things to finish before learning anything | One device, tested first |
+- It put the battery, radio and sensor on a fingertip, which left about 10 mm of height for everything.
+- It capped the ring's parts at $15, which led to no charger, a sensor with no accepted quote, and contacts that failed at ±0.10 mm.
+- It designed a ring, pen, puck, hub and test fixture together, so five things had to be finished before learning anything.
 
 The old research also argues against a ring as the first product.
 It rates people with C5 spinal injuries as unlikely to be able to use it, C6 as marginal, and warns against rigid rings on inflamed joints.
 
 ## Who it is for
 
-Someone who can slide a finger or hand a few centimetres, but can't comfortably grip a mouse or press its buttons.
-They use it at a desk or a wheelchair tray.
+Someone who can move a mouse, trackball or touchpad somehow, but whose hand shakes, or who can't press its buttons without moving it.
+It is not for people with no reliable hand or arm movement.
 
-It is not for people with no reliable hand or arm movement, for use in the air, or for clear glass without a mat.
+## What people can buy now
 
-How it is used:
+| Product | Price | What it does | What it leaves out |
+| --- | ---: | --- | --- |
+| AMAneo MX | £249 before VAT | Box for any mouse: tremor filter, two mouse sockets, eight switch jacks, Bluetooth | Works by choosing a profile. The page doesn't say whether filtering and switches work together |
+| AMAneo USB | $265 | Box for any mouse: tremor filter, two switch jacks, hold still to click, pointer stops while clicking | Discontinued by its maker, but still listed by one shop |
+| HID Remapper | Open source, $17.50 board | Box that remaps any mouse. One version has switch jacks | Set up from a web page. I found no ready-made tremor or click-freeze setting, though its custom programs might manage it |
+| SteadyMouse 2 | $43 | Windows program: tremor filter, ignores accidental clicks | Windows only. No switch jacks |
+| Pretorian n-ABLER Pro | Not checked | Joystick with tremor filter, hold still to click and drag lock, no driver | You use its joystick, not your own mouse |
+| Pretorian Orbitrack | £187 before VAT | Touch ring with two switch jacks and drag lock | You use its ring, not your own mouse |
+| AbleNet BIGtrack 2 | $85–100 | Large trackball with switch access | No steadying listed |
 
-- **Move:** rest a finger, knuckle or hand on the puck and slide. At the top speed setting, 2 cm covers the width of a 1080p screen.
-- **Click:** press a switch placed anywhere, press the puck, or hold still. Clicking with the puck can be turned off, for a hand that rests heavily on it.
-- **Drag:** hold the switch. With the base's Drag lock switch on, holding for one second keeps the button down until the next press.
-- **Scroll:** hold switch 2 and slide.
-- **Adjust:** turn a dial or move one of the two slide switches on the base. There is no app, account, driver or pairing.
+**The AMAneo boxes already do most of what the base does.** An earlier version of this file missed that.
+What could still set the base apart:
 
-## Hardware
+- **Price.** About $50 to build, against about £250.
+- **Click rules.** Protecting both the press and the release, joining up shaky presses, and repositioning by switch. I found no maker describing these, but haven't tried their products.
+- **Dials instead of a menu or an app.**
+- **Open source,** so a therapist or volunteer can change or repair it.
 
-| Part | Choice | Reason |
-| --- | --- | --- |
-| Puck | 38 mm wide, 13 mm high, 20 g or less | About a quarter of the volume of Microsoft's 57 × 57 × 21 mm, 44 g mouse |
-| Sensor | PixArt PMW3610 with its LM18 lens, on its own small board | Sold in the US today, and Zephyr already has a driver. A separate board lets us change sensor without redoing the rest |
-| Puck switch | 0.5 N or less, pressed by the whole top | The old research puts reliable C6 use at about this force |
-| Cable | Thin and soft, anchored at the base | No charging, no pairing, and the puck can't be lost off a tray |
-| Controller | Raspberry Pi Pico, in the base | $4, widely stocked, and its size doesn't matter there. The sensor connects straight to it |
-| Base | Two 3.5 mm jacks, three large dials, two slide switches, USB | Switch cables pull on the base and not on the puck |
+None of these is proven to matter. Compare against SteadyMouse in step 2, and borrow an AMAneo if possible. If one of them already suits people, recommend it and stop.
 
-The height adds up on paper: 2.4 mm from desk to lens, 7.0 mm of lens and sensor, then 2.8 mm for the gap, travel and cap, or 12.2 mm in total.
-The 7.0 mm comes from a third-party CAD reference, so measure a real part first.
+## Order of work
 
-For the same slightly off-centre press, the wider, lower puck should resist tipping about five times better than the old ring and nearly three times better than the old puck.
-That is a geometry estimate.
+SPEC.md has the steps. Two rules stop a repeat of last time:
 
-Leaving out the battery and our own radio also removes the lithium safety work and the radio certification work.
-Wireless can come later, once the shape is proven.
+- No circuit board or CAD for anything beyond the current step.
+- A number counts as proven only when it has been measured on a real part.
 
-## Price
+"Three of five would keep it" is no longer the test. If half of all users would keep it, five people give that answer half the time.
+Several sessions, a two-week loan and judging each person separately say more.
 
-| | Old | Proposed |
-| --- | --- | --- |
-| Rule | $15 ring, $25 others, fitted parts only | Total cash for one person to build one |
-| First test unit | None built | About $66, using a ready-made $25 sensor board |
-| Repeatable unit | $14.32 fitted, but $23.35 to buy | About $45 in parts, which is right at the $45 limit |
-| Sold assembled | Not set | $99 as a starting guess |
+## Other versions considered
 
-The new figures exclude shipping, tax and tools. Only the controller, sensor and jack prices come from listings. The rest are my estimates.
+| Version | Decision |
+| --- | --- |
+| Push from a sprung centre, so the pointer keeps moving | Worth a trial with a borrowed joystick, for very short reach plus shake. My simulation favours it. Older studies found joysticks slower and less accurate, though mostly not with these users |
+| Touchpad or trackball plus switches | Not a rival. Both plug into the base. Try them in step 2 |
+| Small pad that maps to the whole screen | Skip. It needs the same fine precision |
+| Wireless | Wait until a cable proves to be a problem |
 
-What people can buy now:
+## What could sink it
 
-| Product | Price | What it leaves out |
-| --- | ---: | --- |
-| Microsoft Adaptive Mouse | $69.99 | No switch jacks. Those need the $99.99 Hub, which was out of stock when checked. First-time setup needs Windows |
-| AbleNet BIGtrack 2 | $85–100 | A large stationary trackball |
-| AMAneo USB | $265 | Tremor filter and adapter only. You supply the mouse |
-| Pretorian Orbitrack | £187 before VAT | Touch ring that steers the cursor. Nothing slides |
-
-Each feature here already exists somewhere. I didn't find one product that combines a very small, light puck with switch jacks and built-in steadying.
-This was a short search, so treat the gap as likely and not proven.
+| Risk | How we find out |
+| --- | --- |
+| AMAneo or SteadyMouse already does the job | Step 2. If so, stop |
+| The simulated hands were wrong | Step 2, with real ones |
+| Some mice don't work through the base | Step 3, with at least three different ones |
+| It goes unused after the first week | Step 4, by recording use |
 
 ## What a clean rebuild means here
 
 - **Carried over:** the user need, published research, measured facts about parts, and the list of what went wrong.
 - **Left behind:** all code, schematics, boards, CAD, identifiers and documentation text.
 - **What I have read:** the old documents and one parts list, which describe its circuit and firmware behaviour. I have not opened its source code, schematics or CAD files.
-- **How to keep it clean:** turn this proposal into a one-page spec, then build in a fresh session that sees only the spec.
-- **Licences:** keep the same three, which are CERN-OHL-S for hardware, MIT for our software and CC BY-SA for documents. Zephyr itself is Apache 2.0.
+- **HID Remapper:** I have read its manual and not its code. Its licence would decide whether we could reuse any of it.
+- **Licences:** keep the same three, which are CERN-OHL-S for hardware, MIT for our software and CC BY-SA for documents.
 
-A clean rebuild does not avoid patents. The old notes list US8648805, "Fingertip mouse and base", as the closest match.
-Have a patent attorney check it before selling anything.
-
-## Order of work
-
-1. **Software on the computer.** Write the motion, steadying, click and drag logic with tests that need no hardware.
-2. **One test unit.** Use the ready-made boards and a printed shell of about 46 mm. It must track, click, drag and scroll on a real computer.
-3. **Five people.** Each compares it with what they use now, on the same tasks. **Stop if fewer than three would choose to keep it.**
-4. **Our own boards.** Draw the 38 mm version only after step 3 passes.
-
-Two rules stop a repeat of last time:
-
-- No circuit board or CAD for anything beyond the current step.
-- A number counts as proven only when it has been measured on a real part.
-
-## What could sink it
-
-| Risk | How we find out |
-| --- | --- |
-| Cable pull annoys people with weak hands | Measure it in step 2. The limit is 0.1 N. If it fails, try a softer cable, then wireless |
-| The puck is too small. One reviewer said Microsoft's larger mouse slips while clicking | Step 3, with the dish, the loop and an outside switch |
-| Sensor supply is thin. The US seller had 85 loose sensors and LCSC had none | Get a distributor quote before step 4. The PAW3222 is the backup |
-| An ordinary mouse with a separate switch works just as well | Include it in step 3. If it wins, ship only the base as a switch and steadying box |
+A clean rebuild does not avoid patents. The old notes list US8648805, "Fingertip mouse and base", as the closest match to the puck.
+Have a patent attorney check the base, and the puck if we build it, before selling anything.
 
 ## Sources
 
 Checked 2026-12-22.
 
 - Old repo: `hardware/compact/README.md`, `SOURCING.md`, `MECHANICAL.md`, `BRINGUP.md`, `docs/ACCESSIBILITY-RESEARCH.md`, `docs/IP-STRATEGY.md`, and both `COUPON-RESULTS.md` files
-- [Microsoft Adaptive Mouse](https://www.microsoft.com/en-us/d/microsoft-adaptive-mouse/8pjx197lnqd7), [dimensions and setup](https://news.microsoft.com/wp-content/uploads/prod/sites/646/2022/10/Microsoft-Adaptive-Accessories-Fact-Sheet.pdf), [The Verge review](https://www.theverge.com/23567447/microsoft-adaptive-mouse-hub-button)
+- AMAneo MX: [maker](https://www.csslabs.de/cms20/en/amaneomx-the-smart-assistive-hub/), [UK shop](https://www.inclusive.com/products/amaneo-mx)
+- AMAneo USB: [maker](https://www.csslabs.de/cms20/en/amaneo-mouse-adapter/amaneo-usb/), [US shop](https://specialedtechcenter.com/product/amaneo-usb-anti-tremor-mouse-adapter-with-mouse)
+- [HID Remapper](https://www.remapper.org/manual/), [Adafruit 5723 board](https://www.adafruit.com/product/5723)
+- [SteadyMouse](https://www.steadymouse.com/purchase/), [n-ABLER Pro](https://www.pretorianuk.com/n-abler-pro-joystick), [Orbitrack](https://www.fledglings.org.uk/products/orbitrack)
 - BIGtrack at [Infogrip](https://www.infogrip.com/bigtrack-trackball.html) and [Adaptive Tech Solutions](https://www.adaptivetechsolutions.com/bigtrack-2-ball-mouse/)
-- [AMAneo USB](https://specialedtechcenter.com/product/amaneo-usb-anti-tremor-mouse-adapter-with-mouse), [Orbitrack](https://www.fledglings.org.uk/products/orbitrack)
-- PMW3610: [datasheet](https://www.epsglobal.com/Media-Library/EPSGlobal/Products/files/pixart/PMW3610DM-SUDU.pdf?ext=.pdf), [loose sensor](https://randware.us/products/pixart-pmw3610-optical-mouse-sensor-ic), [ready-made board](https://trentrand.com/store/p/pmw3610), [CAD reference](https://makerworld.com/en/models/3440415-pmw3610-lm18-lsi-cad-reference), [LCSC](https://www.lcsc.com/product-detail/C42442560.html), [Zephyr driver](https://docs.zephyrproject.org/latest/build/dts/api/bindings/input/pixart,pmw3610.html)
-- [PAW3222](https://www.pixart.com/products-detail/16/PAW3222LU-TJDU), [Raspberry Pi Pico](https://www.adafruit.com/product/4864), [3.5 mm jack](https://www.adafruit.com/product/4361)
+- [Resting finger weight, Rose 1991](https://www.tifaq.org/keyboards/abstracts.html)
+- [Mouse and joystick compared, Card, English and Burr](https://bitsavers.trailing-edge.com/pdf/xerox/parc/techReports/SSL-77-1_Evaluation_of_Mouse_Rate-Controlled_Isometric_Joystick_Step_Keys_and_Text_Keys_for_Text_Selection_on_a_CRT.pdf)
+- [3.5 mm jack](https://www.adafruit.com/product/4361)

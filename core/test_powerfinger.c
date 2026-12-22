@@ -8,15 +8,19 @@
 #include <string.h>
 
 #define PI 3.14159265358979323846
-#define COUNTS_PER_MM (3200.0 / 25.4)
 
-/* Largest whole counts inside S, with Steady off (1 mm) and full (3 mm). */
-#define INSIDE_1MM 125
-#define INSIDE_3MM 377
+/* The still distance S, and one scroll step, in pointer counts. */
+#define STILL 20
+#define SCROLL_STEP 40
 
-/* Last dial position that is off, and first that is not. */
+/* The lowest Speed, where one pointer count is exactly four mouse counts. */
+#define SLOWEST 0
+#define MOUSE_PER_POINTER 4
+
+/* Last dial position that is off, first that is not, and half way up. */
 #define DIAL_LAST_OFF 3276
 #define DIAL_FIRST_ON 3277
+#define DIAL_HALF ((DIAL_FIRST_ON + PF_DIAL_MAX) / 2)
 
 static int failures;
 static const char *test_name;
@@ -47,24 +51,38 @@ typedef struct {
 	pf_input in;
 	pf_output out;
 	uint16_t dt;
+	int now;
+	/* A sideways shake added to everything the hand does. */
+	double shake_size, shake_hz;
+	int shaken;
 	/* Totals since the last forget(). */
 	int x, y, scroll;
-	int left_clicks, right_clicks, retries;
+	int left_clicks, right_clicks, wakes;
 } rig;
 
 static void step(rig *r)
 {
 	pf_output before = r->out;
 
+	if (r->shake_size > 0) {
+		int at;
+
+		r->now += r->dt;
+		at = (int)lround(MOUSE_PER_POINTER * r->shake_size *
+				 sin(2 * PI * r->shake_hz * r->now / 1000));
+		r->in.dx = (int16_t)(r->in.dx + at - r->shaken);
+		r->shaken = at;
+	}
 	r->out = pf_step(&r->core, &r->in, r->dt);
 	r->x += r->out.dx;
 	r->y += r->out.dy;
 	r->scroll += r->out.scroll;
 	r->left_clicks += r->out.left && !before.left;
 	r->right_clicks += r->out.right && !before.right;
-	r->retries += r->out.retry_sensor;
+	r->wakes += r->out.wake;
 	r->in.dx = 0;
 	r->in.dy = 0;
+	r->in.wheel = 0;
 }
 
 static void run(rig *r, int ms)
@@ -77,11 +95,11 @@ static void run(rig *r, int ms)
 static void forget(rig *r)
 {
 	r->x = r->y = r->scroll = 0;
-	r->left_clicks = r->right_clicks = r->retries = 0;
+	r->left_clicks = r->right_clicks = r->wakes = 0;
 }
 
-/* Slides evenly, in sensor counts. */
-static void slide(rig *r, int x, int y, int ms)
+/* Slides evenly, in mouse counts. */
+static void slide_mouse(rig *r, int x, int y, int ms)
 {
 	int steps = ms / r->dt;
 
@@ -92,33 +110,65 @@ static void slide(rig *r, int x, int y, int ms)
 	}
 }
 
-/* Top speed, everything else off, nothing pressed, already started. */
-static rig new_rig(void)
+/* Slides evenly, in pointer counts at the lowest Speed. */
+static void slide(rig *r, int x, int y, int ms)
+{
+	slide_mouse(r, x * MOUSE_PER_POINTER, y * MOUSE_PER_POINTER, ms);
+}
+
+/* Everything off, nothing pressed, mouse and computer ready, not yet started. */
+static rig cold_rig(void)
 {
 	rig r = {.dt = 1};
 
-	r.in.speed = PF_DIAL_MAX;
-	r.in.puck_click = true;
-	r.in.sensor_ok = true;
-	r.in.usb_ok = true;
+	r.in.speed = SLOWEST;
+	r.in.mouse_buttons = true;
+	r.in.mouse_ok = true;
+	r.in.computer_ok = true;
 	pf_init(&r.core);
+	return r;
+}
+
+static rig new_rig(void)
+{
+	rig r = cold_rig();
+
 	step(&r);
 	return r;
 }
 
-/* Long enough for any press or release to count, and too short to matter. */
-#define SETTLE 21
+static rig steady_rig(void)
+{
+	rig r = new_rig();
+
+	r.in.steady = PF_DIAL_MAX;
+	return r;
+}
+
+/* Long enough for any press to count, or any release. */
+#define PRESS_TIME 21
+
+static int release_time(const rig *r)
+{
+	return r->in.steady > DIAL_LAST_OFF ? 152 : 21;
+}
 
 static void close_switch(rig *r, bool *contact)
 {
 	*contact = true;
-	run(r, SETTLE);
+	run(r, PRESS_TIME);
 }
 
 static void open_switch(rig *r, bool *contact)
 {
 	*contact = false;
-	run(r, SETTLE);
+	run(r, release_time(r));
+}
+
+static void tap(rig *r, bool *contact)
+{
+	close_switch(r, contact);
+	open_switch(r, contact);
 }
 
 /* ---- 1. Move ---- */
@@ -127,43 +177,46 @@ static void rule1_gain(void)
 {
 	rig r = new_rig();
 
-	slide(&r, 1000, -1000, 100);
-	CHECK(r.x == 1000 && r.y == -1000);
+	slide_mouse(&r, 1000, -1000, 100);
+	CHECK(r.x == 250 && r.y == -250);
 
 	forget(&r);
-	r.in.speed = 0;
-	slide(&r, 1000, -1000, 100);
-	CHECK_NEAR(r.x, 100, 1);
-	CHECK_NEAR(r.y, -100, 1);
+	r.in.speed = PF_DIAL_MAX;
+	slide_mouse(&r, 1000, -1000, 100);
+	CHECK(r.x == 4000 && r.y == -4000);
 
 	forget(&r);
 	r.in.speed = PF_DIAL_MAX / 2;
-	slide(&r, 10000, 0, 100);
-	CHECK_NEAR(r.x, 3162, 2);
+	slide_mouse(&r, 10000, -10000, 100);
+	CHECK_NEAR(r.x, 10000, 1);
+	CHECK_NEAR(r.y, -10000, 1);
+
+	forget(&r);
+	r.in.speed = PF_DIAL_MAX / 4;
+	slide_mouse(&r, 10000, 0, 100);
+	CHECK_NEAR(r.x, 5000, 1);
 }
 
 static void rule1_slow_movement_is_kept(void)
 {
 	rig r = new_rig();
 
-	r.in.speed = 0;
 	for (int i = 0; i < 20000; i++) {
 		r.in.dx = 1;
 		r.in.dy = -1;
 		step(&r);
-		run(&r, 9);
+		run(&r, 3);
 	}
-	CHECK_NEAR(r.x, 2000, 1);
-	CHECK_NEAR(r.y, -2000, 1);
+	CHECK(r.x == 5000 && r.y == -5000);
 }
 
 static void rule1_no_acceleration(void)
 {
 	rig slow = new_rig(), fast = new_rig();
 
-	slow.in.speed = fast.in.speed = 20000;
-	slide(&slow, 5000, 0, 5000);
-	slide(&fast, 5000, 0, 20);
+	slow.in.speed = fast.in.speed = 40000;
+	slide_mouse(&slow, 5000, 0, 5000);
+	slide_mouse(&fast, 5000, 0, 20);
 	CHECK_NEAR(slow.x, fast.x, 1);
 }
 
@@ -171,37 +224,33 @@ static void rule1_extreme_counts(void)
 {
 	rig r = new_rig();
 
+	r.in.speed = PF_DIAL_MAX;
 	r.in.dx = INT16_MIN;
 	r.in.dy = INT16_MAX;
 	step(&r);
 	CHECK(r.out.dx == -INT16_MAX && r.out.dy == INT16_MAX);
-	step(&r);
-	CHECK(r.out.dx == -1 && r.out.dy == 0);
+	run(&r, 10);
+	CHECK(r.x == 4 * INT16_MIN && r.y == 4 * INT16_MAX);
 }
 
 /* ---- 2. Steady ---- */
 
-/* Shakes the puck and returns how much of the shake reaches the pointer. */
+/* Shakes the mouse and returns how much of the shake reaches the pointer. */
 static double shake_kept(uint16_t steady, double hz, uint16_t dt)
 {
-	const double size = 2000;
 	rig r = new_rig();
 	double biggest = 0;
-	int sent = 0;
 
 	r.in.steady = steady;
 	r.dt = dt;
-	for (int t = dt; t <= 10000; t += dt) {
-		int at = (int)lround(size * sin(2 * PI * hz * t / 1000));
-
-		r.in.dx = (int16_t)(at - sent);
-		sent = at;
+	r.shake_size = 500;
+	r.shake_hz = hz;
+	run(&r, 5000);
+	for (int t = 0; t < 5000; t += dt) {
 		step(&r);
-		if (t > 5000) {
-			biggest = fmax(biggest, abs(r.x));
-		}
+		biggest = fmax(biggest, abs(r.x));
 	}
-	return biggest / size;
+	return biggest / r.shake_size;
 }
 
 /* How long the pointer trails behind an even slide, in ms. */
@@ -220,9 +269,8 @@ static void rule2_off_changes_nothing(void)
 
 	r.in.steady = DIAL_LAST_OFF;
 	for (int i = -50; i < 50; i++) {
-		r.in.dx = (int16_t)i;
-		step(&r);
-		CHECK(r.out.dx == i);
+		slide(&r, i, -i, 1);
+		CHECK(r.out.dx == i && r.out.dy == -i);
 	}
 }
 
@@ -240,17 +288,14 @@ static void rule2_full(void)
 
 static void rule2_in_between(void)
 {
-	uint16_t half = (DIAL_FIRST_ON + PF_DIAL_MAX) / 2;
-
 	CHECK(lag_ms(DIAL_FIRST_ON) < 1);
-	CHECK_NEAR(lag_ms(half), lag_ms(PF_DIAL_MAX) / 2, 1);
+	CHECK_NEAR(lag_ms(DIAL_HALF), lag_ms(PF_DIAL_MAX) / 2, 1);
 }
 
 static void rule2_ends_in_the_same_place(void)
 {
-	rig r = new_rig();
+	rig r = steady_rig();
 
-	r.in.steady = PF_DIAL_MAX;
 	slide(&r, 3000, -1234, 150);
 	run(&r, 2000);
 	CHECK_NEAR(r.x, 3000, 1);
@@ -268,10 +313,10 @@ static void rule2_ends_in_the_same_place(void)
 
 /* ---- 3. Click ---- */
 
-static void rule3_either_switch_is_left(void)
+static void rule3_either_contact_is_left(void)
 {
 	rig r = new_rig();
-	bool *contacts[] = {&r.in.puck, &r.in.switch1};
+	bool *contacts[] = {&r.in.mouse_left, &r.in.switch1};
 
 	for (int i = 0; i < 2; i++) {
 		forget(&r);
@@ -289,9 +334,9 @@ static void rule3_both_together_are_one_click(void)
 {
 	rig r = new_rig();
 
-	close_switch(&r, &r.in.puck);
+	close_switch(&r, &r.in.mouse_left);
 	close_switch(&r, &r.in.switch1);
-	open_switch(&r, &r.in.puck);
+	open_switch(&r, &r.in.mouse_left);
 	CHECK(r.out.left);
 	open_switch(&r, &r.in.switch1);
 	CHECK(!r.out.left && r.left_clicks == 1);
@@ -299,20 +344,27 @@ static void rule3_both_together_are_one_click(void)
 
 static void rule3_timing(void)
 {
-	rig r = new_rig();
+	const uint16_t dials[] = {DIAL_LAST_OFF, DIAL_HALF, PF_DIAL_MAX};
+	const int releases[] = {20, 85, 150};
 
-	/* The first call only notices the change. */
-	r.in.switch1 = true;
-	run(&r, 1 + 7);
-	CHECK(!r.out.left);
-	run(&r, 1);
-	CHECK(r.out.left);
+	for (int i = 0; i < 3; i++) {
+		rig r = new_rig();
 
-	r.in.switch1 = false;
-	run(&r, 1 + 19);
-	CHECK(r.out.left);
-	run(&r, 1);
-	CHECK(!r.out.left);
+		/* The first call only notices the change. */
+		r.in.steady = dials[i];
+		r.in.switch1 = true;
+		run(&r, 1 + 7);
+		CHECK(!r.out.left);
+		run(&r, 1);
+		CHECK(r.out.left);
+
+		/* Half way up the dial, rounding may take 1 ms off. */
+		r.in.switch1 = false;
+		run(&r, 1 + releases[i] - (i == 1 ? 2 : 1));
+		CHECK(r.out.left);
+		run(&r, i == 1 ? 2 : 1);
+		CHECK(!r.out.left);
+	}
 }
 
 static void rule3_bounce(void)
@@ -337,6 +389,23 @@ static void rule3_bounce(void)
 	CHECK(r.out.left && r.left_clicks == 1);
 }
 
+static void rule3_shaky_press(void)
+{
+	/* A 6 Hz shake on the switch: once with Steady full, three times without. */
+	for (int full = 0; full < 2; full++) {
+		rig r = full ? steady_rig() : new_rig();
+
+		for (int i = 0; i < 3; i++) {
+			r.in.switch1 = true;
+			run(&r, 85);
+			r.in.switch1 = false;
+			run(&r, 80);
+		}
+		run(&r, 1000);
+		CHECK(r.left_clicks == (full ? 1 : 3) && !r.out.left);
+	}
+}
+
 static void rule3_one_reading_is_never_a_press(void)
 {
 	rig r = new_rig();
@@ -349,75 +418,76 @@ static void rule3_one_reading_is_never_a_press(void)
 	CHECK(r.left_clicks == 0);
 }
 
-static void rule3_puck_click_off(void)
+static void rule3_mouse_buttons_off(void)
 {
 	rig r = new_rig();
 
-	r.in.puck_click = false;
+	r.in.mouse_buttons = false;
 	run(&r, 100);
 
-	/* A resting hand does not click, or hold up the pointer. */
+	/* A resting hand does not click, scroll or hold up the pointer. */
 	for (int i = 0; i < 200; i++) {
-		r.in.puck = i % 50 < 45;
+		r.in.mouse_left = i % 50 < 45;
+		r.in.mouse_right = i % 40 < 35;
+		r.in.wheel = 1;
 		slide(&r, 7, 0, 1);
 		CHECK(r.out.dx == 7);
 	}
-	r.in.puck = true;
+	r.in.mouse_left = r.in.mouse_right = true;
 	run(&r, 1000);
-	CHECK(r.left_clicks == 0);
+	CHECK(r.left_clicks == 0 && r.right_clicks == 0 && r.scroll == 0);
 
 	/* Everything else works with the hand still resting there. */
 	close_switch(&r, &r.in.switch1);
 	CHECK(r.out.left);
 	open_switch(&r, &r.in.switch1);
 	CHECK(!r.out.left && r.left_clicks == 1);
-	close_switch(&r, &r.in.switch2);
-	open_switch(&r, &r.in.switch2);
+	tap(&r, &r.in.switch2);
 	CHECK(r.right_clicks == 1);
 	r.in.hold_still = PF_DIAL_MAX;
-	run(&r, 100);
+	run(&r, 500);
 	slide(&r, 1000, 0, 100);
 	run(&r, 1000);
 	CHECK(r.left_clicks == 2);
 }
 
-static void rule3_turning_puck_click_on(void)
+static void rule3_turning_mouse_buttons_on(void)
 {
 	/* The hand may have settled long before, or only just. */
 	for (int rested = 0; rested <= 30; rested++) {
 		rig r = new_rig();
 
-		r.in.puck_click = false;
+		r.in.mouse_buttons = false;
 		run(&r, 100);
-		r.in.puck = true;
+		r.in.mouse_left = r.in.mouse_right = true;
 		run(&r, rested);
-		r.in.puck_click = true;
+		r.in.mouse_buttons = true;
 		run(&r, 3000);
-		CHECK(r.left_clicks == 0);
+		open_switch(&r, &r.in.mouse_right);
+		open_switch(&r, &r.in.mouse_left);
+		CHECK(r.left_clicks == 0 && r.right_clicks == 0);
 
-		open_switch(&r, &r.in.puck);
-		CHECK(r.left_clicks == 0);
-		close_switch(&r, &r.in.puck);
+		close_switch(&r, &r.in.mouse_left);
 		CHECK(r.out.left && r.left_clicks == 1);
 	}
 }
 
-static void rule3_turning_puck_click_off(void)
+static void rule3_turning_mouse_buttons_off(void)
 {
 	rig r = new_rig();
 
-	/* It lets go of a puck that is held, but not of switch 1. */
-	close_switch(&r, &r.in.puck);
-	r.in.puck_click = false;
+	/* It lets go of a button that is held, but not of switch 1. */
+	close_switch(&r, &r.in.mouse_left);
+	r.in.mouse_buttons = false;
 	run(&r, 1 + 19);
 	CHECK(r.out.left);
 	run(&r, 1);
 	CHECK(!r.out.left);
 
 	r = new_rig();
-	close_switch(&r, &r.in.puck);
+	close_switch(&r, &r.in.mouse_left);
 	close_switch(&r, &r.in.switch1);
-	r.in.puck_click = false;
+	r.in.mouse_buttons = false;
 	run(&r, 1000);
 	CHECK(r.out.left && r.left_clicks == 1);
 	open_switch(&r, &r.in.switch1);
@@ -428,47 +498,53 @@ static void rule3_turning_puck_click_off(void)
 
 static void rule4_still_distance(void)
 {
-	bool full[] = {false, true};
+	rig r = new_rig();
 
-	for (int i = 0; i < 2; i++) {
-		int inside = full[i] ? INSIDE_3MM : INSIDE_1MM;
-		rig r = new_rig();
+	close_switch(&r, &r.in.switch1);
+	slide(&r, STILL, 0, 100);
+	run(&r, 2000);
+	slide(&r, -2 * STILL, 0, 200);
+	run(&r, 2000);
+	slide(&r, STILL, STILL, 200);
+	run(&r, 2000);
+	CHECK(r.x == 0 && r.y == 0);
 
-		r.in.steady = full[i] ? PF_DIAL_MAX : 0;
-		close_switch(&r, &r.in.switch1);
-		slide(&r, inside, 0, 100);
-		run(&r, 2000);
-		slide(&r, -2 * inside, 0, 200);
-		run(&r, 2000);
-		slide(&r, inside, inside, 200);
-		run(&r, 2000);
-		CHECK(r.x == 0 && r.y == 0);
-
-		/* One count beyond S lets go. The next movement counts. */
-		slide(&r, 0, 1, 1);
-		run(&r, 2000);
-		forget(&r);
-		slide(&r, 40, 0, 10);
-		run(&r, 2000);
-		CHECK_NEAR(r.x, 40, 1);
-		CHECK(r.out.left);
-	}
+	/* A quarter of a count beyond S lets go. The next movement counts. */
+	slide_mouse(&r, 0, 1, 1);
+	run(&r, 2000);
+	slide(&r, 40, 0, 10);
+	CHECK(r.x == 40 && r.y == 0 && r.out.left);
 }
 
-static void rule4_still_distance_grows_evenly(void)
+static void rule4_still_distance_follows_the_pointer(void)
 {
-	/* 2 mm half way, so 251 counts hold and 252 let go. */
-	for (int counts = 251; counts <= 252; counts++) {
-		rig r = new_rig();
+	/* At the top Speed, the same distance takes a sixteenth of the hand. */
+	rig r = new_rig();
 
-		r.in.steady = (DIAL_FIRST_ON + PF_DIAL_MAX) / 2;
-		close_switch(&r, &r.in.puck);
+	r.in.speed = PF_DIAL_MAX;
+	close_switch(&r, &r.in.switch1);
+	slide_mouse(&r, STILL / 4, 0, 10);
+	slide_mouse(&r, 0, 0, 100);
+	CHECK(r.x == 0);
+	slide_mouse(&r, 1, 0, 1);
+	slide_mouse(&r, 10, 0, 10);
+	CHECK(r.x == 40);
+}
+
+static void rule4_still_distance_with_steady_on(void)
+{
+	/* The same distance, once steadying has caught up. */
+	for (int counts = STILL - 1; counts <= STILL + 1; counts += 2) {
+		rig r = steady_rig();
+
+		close_switch(&r, &r.in.switch1);
 		slide(&r, counts, 0, 100);
-		run(&r, 2000);
+		run(&r, 3000);
 		forget(&r);
-		slide(&r, -100, 0, 10);
+		slide(&r, 0, -100, 10);
 		run(&r, 2000);
-		CHECK_NEAR(r.x, counts == 251 ? 0 : -100, 1);
+		CHECK_NEAR(r.y, counts < STILL ? 0 : -100, counts < STILL ? 85 : 1);
+		CHECK((r.y == -100 || r.y == -99) == (counts > STILL));
 	}
 }
 
@@ -476,20 +552,20 @@ static void rule4_frozen_movement_is_thrown_away(void)
 {
 	rig r = new_rig();
 
-	close_switch(&r, &r.in.puck);
-	slide(&r, 200, 0, 200);
-	CHECK(r.x == 200 - (INSIDE_1MM + 1));
-	open_switch(&r, &r.in.puck);
+	close_switch(&r, &r.in.switch1);
+	slide(&r, 60, 0, 60);
+	CHECK(r.x == 60 - (STILL + 1));
+	open_switch(&r, &r.in.switch1);
 	run(&r, 1000);
-	CHECK(r.x == 200 - (INSIDE_1MM + 1));
+	CHECK(r.x == 60 - (STILL + 1));
 }
 
 static void rule4_thaws_after_release(void)
 {
 	rig r = new_rig();
 
-	close_switch(&r, &r.in.puck);
-	r.in.puck = false;
+	close_switch(&r, &r.in.switch1);
+	r.in.switch1 = false;
 	run(&r, 21);
 	CHECK(!r.out.left);
 	run(&r, 298);
@@ -501,14 +577,25 @@ static void rule4_thaws_after_release(void)
 	CHECK(r.x == 5);
 }
 
+static void rule4_never_thaws_while_held(void)
+{
+	rig r = new_rig();
+
+	close_switch(&r, &r.in.switch1);
+	run(&r, 10000);
+	slide(&r, STILL, 0, 100);
+	CHECK(r.x == 0);
+}
+
 static void rule4_each_press_starts_again(void)
 {
 	rig r = new_rig();
 
 	for (int i = 0; i < 5; i++) {
 		close_switch(&r, &r.in.switch1);
-		slide(&r, 100, 0, 20);
+		slide(&r, 15, 0, 20);
 		open_switch(&r, &r.in.switch1);
+		slide(&r, 15, 0, 20);
 		run(&r, 200);
 	}
 	CHECK(r.left_clicks == 5 && r.x == 0);
@@ -516,39 +603,176 @@ static void rule4_each_press_starts_again(void)
 
 static void rule4_knock_while_the_contact_closes(void)
 {
-	rig r = new_rig();
+	bool full[] = {false, true};
 
-	r.in.switch1 = true;
-	slide(&r, 80, 80, 8);
-	CHECK(r.x == 0 && r.y == 0);
-	run(&r, 500);
-	CHECK(r.out.left && r.x == 0 && r.y == 0);
+	for (int i = 0; i < 2; i++) {
+		rig r = full[i] ? steady_rig() : new_rig();
 
-	/* A contact that opens again was not a press. Nothing is lost. */
-	r = new_rig();
-	r.in.switch1 = true;
-	slide(&r, 80, 80, 8);
-	CHECK(r.x == 0);
-	r.in.switch1 = false;
-	step(&r);
-	CHECK(r.left_clicks == 0 && r.x == 80 && r.y == 80);
+		r.in.switch1 = true;
+		slide(&r, 13, 13, 8);
+		CHECK(r.x == 0 && r.y == 0);
+		run(&r, 1000);
+		CHECK(r.out.left && r.x == 0 && r.y == 0);
+
+		/* A contact that opens again was not a press. Nothing is lost. */
+		r = full[i] ? steady_rig() : new_rig();
+		r.in.switch1 = true;
+		slide(&r, 13, 13, 8);
+		CHECK(r.x == 0);
+		r.in.switch1 = false;
+		step(&r);
+		CHECK(full[i] || (r.x == 13 && r.y == 13));
+		run(&r, 1000);
+		CHECK_NEAR(r.x, 13, full[i]);
+		CHECK_NEAR(r.y, 13, full[i]);
+		CHECK(r.left_clicks == 0);
+	}
 }
 
-static void rule4_steadying_lets_nothing_through(void)
+/* Drags something with switch 1, and leaves it held. */
+static void drag(rig *r)
 {
-	rig r = new_rig();
+	close_switch(r, &r->in.switch1);
+	slide(r, 600, 0, 600);
+	run(r, 1000);
+	CHECK(r->out.left && r->x > 100);
+	forget(r);
+}
 
-	r.in.steady = PF_DIAL_MAX;
+static void rule4_letting_go_of_a_drag(void)
+{
+	for (int full = 0; full < 2; full++) {
+		rig r = full ? steady_rig() : new_rig();
+		int release = full ? 150 : 20;
+
+		/* A knock as the contact opens moves nothing, then or later. */
+		drag(&r);
+		r.in.switch1 = false;
+		slide(&r, 13, 13, 15);
+		CHECK(r.out.left && r.x == 0 && r.y == 0);
+		run(&r, release - 15 + 1);
+		CHECK(!r.out.left && r.x == 0);
+		run(&r, 1000);
+		CHECK(r.x == 0 && r.y == 0);
+	}
+}
+
+static void rule4_a_flicker_in_a_drag_loses_nothing(void)
+{
+	for (int full = 0; full < 2; full++) {
+		rig r = full ? steady_rig() : new_rig();
+
+		drag(&r);
+		r.in.switch1 = false;
+		slide(&r, 60, 0, full ? 140 : 18);
+		CHECK(r.x == 0);
+		r.in.switch1 = true;
+		slide(&r, 60, 0, 60);
+		run(&r, 1000);
+		CHECK(r.out.left && r.left_clicks == 0);
+		CHECK_NEAR(r.x, 120, full);
+	}
+}
+
+static void rule4_the_drop_does_not_glide(void)
+{
+	rig r = steady_rig();
+	int dropped = 0;
+
+	/* Let go before steadying has caught up. */
+	drag(&r);
+	slide(&r, 1000, 0, 100);
+	r.in.switch1 = false;
+	for (int i = 0; i < 2000; i++) {
+		bool was = r.out.left;
+
+		step(&r);
+		if (was && !r.out.left) {
+			dropped = r.x;
+		}
+	}
+	CHECK(dropped > 100);
+	CHECK_NEAR(r.x, dropped, 3);
+}
+
+static void rule4_click_straight_after_a_flick(void)
+{
+	/* What steadying still holds is not a drag, and does not come out. */
+	for (int hold = 9; hold < 3000; hold += 300) {
+		rig r = steady_rig();
+
+		slide(&r, 3000, -1000, 100);
+		r.in.switch1 = true;
+		run(&r, 9);
+		CHECK(r.out.left);
+		forget(&r);
+		run(&r, hold);
+		CHECK(r.x == 0 && r.y == 0);
+		open_switch(&r, &r.in.switch1);
+		run(&r, 1000);
+		CHECK_NEAR(r.x, 0, 12);
+		CHECK_NEAR(r.y, 0, 4);
+	}
+
+	/* Moving somewhere else is still a drag. */
+	rig r = steady_rig();
+
 	slide(&r, 3000, 0, 100);
-	r.in.puck = true;
-	run(&r, 9);
-	CHECK(r.out.left);
+	close_switch(&r, &r.in.switch1);
 	forget(&r);
+	slide(&r, 0, 200, 200);
 	run(&r, 1000);
-	CHECK(r.x == 0);
-	open_switch(&r, &r.in.puck);
-	run(&r, 1000);
-	CHECK(r.x == 0);
+	CHECK(r.out.left && r.y > 50);
+}
+
+/* The middle of the shake over the next second, and how far it swings. */
+static double middle(rig *r, double *swing)
+{
+	double sum = 0, low = 1e9, high = -1e9;
+
+	for (int i = 0; i < 1000; i++) {
+		step(r);
+		sum += r->x;
+		low = fmin(low, r->x);
+		high = fmax(high, r->x);
+	}
+	*swing = high - low;
+	return sum / 1000;
+}
+
+static void rule4_shaking_while_clicking(void)
+{
+	const double hz[] = {4, 5, 6, 8, 10};
+
+	/* A 10 mm shake with an ordinary mouse, clicking at every point in it. */
+	for (int f = 0; f < 5; f++) {
+		for (int wait = 0; wait < 250; wait += 7) {
+			rig r = steady_rig();
+			double swing, unused, before, after;
+			int down;
+
+			r.shake_size = 197;
+			r.shake_hz = hz[f];
+			run(&r, 2000);
+			before = middle(&r, &swing);
+			run(&r, wait);
+			r.in.switch1 = true;
+			run(&r, 9);
+			CHECK(r.out.left);
+			down = r.x;
+			run(&r, 150);
+			r.in.switch1 = false;
+			run(&r, 152);
+			CHECK(!r.out.left && r.x == down);
+			run(&r, 1000);
+			after = middle(&r, &unused);
+			CHECK(fabs(after - before) <= swing + 2);
+			CHECK(r.left_clicks == 1);
+		}
+		if (failures) {
+			return;
+		}
+	}
 }
 
 /* ---- 5. Drag ---- */
@@ -558,8 +782,8 @@ static void rule5_hold_and_slide(void)
 	rig r = new_rig();
 
 	close_switch(&r, &r.in.switch1);
-	slide(&r, 1000, 0, 100);
-	CHECK(r.out.left && r.x > 800);
+	slide(&r, 1000, 0, 1000);
+	CHECK(r.out.left && r.x == 1000 - (STILL + 1));
 	open_switch(&r, &r.in.switch1);
 	CHECK(!r.out.left && !r.out.light && r.left_clicks == 1);
 }
@@ -626,11 +850,12 @@ static rig locked_rig(void)
 	return r;
 }
 
-static void rule5_any_press_lets_go(void)
+static void rule5_left_or_right_lets_go(void)
 {
-	for (int i = 0; i < 3; i++) {
+	for (int i = 0; i < 4; i++) {
 		rig r = locked_rig();
-		bool *contacts[] = {&r.in.puck, &r.in.switch1, &r.in.switch2};
+		bool *contacts[] = {&r.in.mouse_left, &r.in.switch1,
+				    &r.in.mouse_right, &r.in.switch2};
 
 		*contacts[i] = true;
 		run(&r, 8);
@@ -639,7 +864,7 @@ static void rule5_any_press_lets_go(void)
 		CHECK(!r.out.left && !r.out.light);
 
 		/* It freezes the pointer, and does nothing else. */
-		slide(&r, INSIDE_1MM, 0, 100);
+		slide(&r, STILL, 0, 100);
 		CHECK(r.x == 0);
 		slide(&r, 0, 1000, 100);
 		run(&r, 3000);
@@ -655,14 +880,14 @@ static void rule5_any_press_lets_go(void)
 	}
 }
 
-static void rule5_puck_click_off_keeps_the_lock(void)
+static void rule5_mouse_buttons_off_keeps_the_lock(void)
 {
 	rig r = locked_rig();
 
 	/* A resting hand cannot let go of the drag. A switch still can. */
-	r.in.puck_click = false;
+	r.in.mouse_buttons = false;
 	run(&r, 100);
-	close_switch(&r, &r.in.puck);
+	close_switch(&r, &r.in.mouse_left);
 	run(&r, 1000);
 	CHECK(r.out.left && r.out.light);
 	close_switch(&r, &r.in.switch2);
@@ -674,7 +899,7 @@ static void rule5_turning_it_off_lets_go(void)
 	rig r = locked_rig();
 
 	r.in.drag_lock = false;
-	run(&r, SETTLE);
+	run(&r, 21);
 	CHECK(!r.out.left && !r.out.light);
 
 	r = new_rig();
@@ -698,16 +923,21 @@ static rig dwell_rig(uint16_t dial)
 	return r;
 }
 
+/* One count more than S, so that it counts as moving. */
+static void hop(rig *r)
+{
+	slide(r, STILL + 1, 0, 1);
+}
+
 static void rule6_wait(void)
 {
-	const uint16_t dials[] = {DIAL_FIRST_ON, (DIAL_FIRST_ON + PF_DIAL_MAX) / 2,
-				  PF_DIAL_MAX};
+	const uint16_t dials[] = {DIAL_FIRST_ON, DIAL_HALF, PF_DIAL_MAX};
 	const int waits[] = {2000, 1250, 500};
 
 	for (int i = 0; i < 3; i++) {
 		rig r = dwell_rig(dials[i]);
 
-		slide(&r, INSIDE_1MM + 1, 0, 1);
+		hop(&r);
 		run(&r, waits[i] - 1);
 		CHECK(r.left_clicks == 0);
 		run(&r, 1);
@@ -722,7 +952,7 @@ static void rule6_never_by_itself(void)
 	rig r = dwell_rig(PF_DIAL_MAX);
 
 	run(&r, 10000);
-	slide(&r, INSIDE_1MM, 0, 100);
+	slide(&r, STILL, 0, 1);
 	run(&r, 10000);
 	CHECK(r.left_clicks == 0);
 
@@ -744,72 +974,99 @@ static void rule6_needs_new_movement_each_time(void)
 	slide(&r, 1000, 0, 100);
 	run(&r, 1000);
 	CHECK(r.left_clicks == 1);
-	slide(&r, INSIDE_1MM, 0, 100);
-	run(&r, 3000);
+	slide(&r, STILL, 0, 1);
+	run(&r, 5000);
 	CHECK(r.left_clicks == 1);
-	slide(&r, 1, 0, 1);
+	hop(&r);
 	run(&r, 1000);
 	CHECK(r.left_clicks == 2);
 }
 
-static void rule6_movement_before_a_click_does_not_count(void)
+static void rule6_slow_movement(void)
 {
-	rig r = dwell_rig(PF_DIAL_MAX);
+	/* Drifting is never a reason to click, however far it goes. */
+	const uint16_t dials[] = {DIAL_FIRST_ON, PF_DIAL_MAX};
+	const int waits[] = {2000, 500};
 
-	/* Before a click with a switch. */
-	slide(&r, 100, 0, 10);
-	close_switch(&r, &r.in.switch1);
-	open_switch(&r, &r.in.switch1);
-	slide(&r, 100, 0, 10);
-	run(&r, 3000);
-	CHECK(r.left_clicks == 1);
+	for (int i = 0; i < 2; i++) {
+		rig r = dwell_rig(dials[i]);
 
-	/* During one of the device's own clicks. */
-	slide(&r, 1000, 0, 100);
-	run(&r, 480);
-	CHECK(!r.out.left);
-	for (int i = 0; i < 100 && !r.out.left; i++) {
-		step(&r);
+		/* Nine tenths of S in each wait. */
+		for (int n = 0; n < 4000; n++) {
+			slide_mouse(&r, 1, 0, 1);
+			run(&r, waits[i] * 10 / (STILL * MOUSE_PER_POINTER * 9));
+		}
+		CHECK(r.x == 1000 && r.left_clicks == 0);
+
+		/* Nor is it stillness, once it is faster than that. */
+		r = dwell_rig(dials[i]);
+		hop(&r);
+		slide(&r, 1000, 0, 45 * waits[i]);
+		CHECK(r.left_clicks == 0);
+		run(&r, waits[i] + 1);
+		CHECK(r.left_clicks == 1);
 	}
-	CHECK(r.out.left);
-	slide(&r, 100, 0, 40);
-	run(&r, 100);
-	slide(&r, 100, 0, 10);
-	run(&r, 3000);
-	CHECK(r.left_clicks == 2);
 }
 
 static void rule6_leaving_the_spot_starts_again(void)
 {
 	rig r = dwell_rig(PF_DIAL_MAX);
 
-	slide(&r, INSIDE_1MM + 1, 0, 1);
+	hop(&r);
 	for (int i = 0; i < 10; i++) {
 		run(&r, 490);
-		slide(&r, i % 2 ? 130 : -130, 0, 1);
+		slide(&r, STILL + 5, 0, 1);
 	}
 	CHECK(r.left_clicks == 0);
 
 	/* Trembling around the spot does not. */
 	for (int i = 0; i < 49; i++) {
-		slide(&r, i % 2 ? 60 : -60, 0, 10);
+		slide(&r, i % 2 ? 15 : -15, 0, 10);
 	}
 	CHECK(r.left_clicks == 0);
 	run(&r, 20);
 	CHECK(r.left_clicks == 1);
 }
 
-static void rule6_not_around_switches(void)
+static void rule6_shaking(void)
+{
+	/* A 4 mm shake with an ordinary mouse still settles with Steady full,
+	 * and does not click again by itself. */
+	for (int hz = 4; hz <= 10; hz += 2) {
+		rig r = dwell_rig(DIAL_HALF);
+
+		r.in.steady = PF_DIAL_MAX;
+		r.shake_size = 79;
+		r.shake_hz = hz;
+		run(&r, 5000);
+		CHECK(r.left_clicks <= 1);
+		slide(&r, 1000, 0, 500);
+		forget(&r);
+		run(&r, 2500);
+		CHECK(r.left_clicks == 1);
+		run(&r, 20000);
+		CHECK(r.left_clicks == 1);
+	}
+}
+
+static void rule6_not_around_presses(void)
 {
 	rig r = dwell_rig(PF_DIAL_MAX);
 
-	/* While a switch is held, or after it, until the puck moves again. */
+	/* Nudges before and just after a click do not lead to another. */
+	slide(&r, 15, 0, 10);
+	tap(&r, &r.in.switch1);
+	slide(&r, 15, 0, 10);
+	run(&r, 3000);
+	CHECK(r.left_clicks == 1);
+
+	/* While pressed, or after it, until the pointer moves again. */
 	close_switch(&r, &r.in.switch1);
 	slide(&r, 1000, 0, 100);
 	run(&r, 3000);
 	open_switch(&r, &r.in.switch1);
 	run(&r, 3000);
-	CHECK(r.left_clicks == 1);
+	CHECK(r.left_clicks == 2);
 
 	/* Scrolling. */
 	close_switch(&r, &r.in.switch2);
@@ -817,19 +1074,20 @@ static void rule6_not_around_switches(void)
 	run(&r, 3000);
 	open_switch(&r, &r.in.switch2);
 	run(&r, 3000);
-	CHECK(r.left_clicks == 1 && r.right_clicks == 0);
+	CHECK(r.left_clicks == 2 && r.right_clicks == 0);
 
 	slide(&r, 1000, 0, 100);
 	run(&r, 1000);
-	CHECK(r.left_clicks == 2);
+	CHECK(r.left_clicks == 3);
 
 	/* A switch that lost under rule 9 is still held. */
 	close_switch(&r, &r.in.switch1);
 	close_switch(&r, &r.in.switch2);
 	open_switch(&r, &r.in.switch1);
+	run(&r, 1000);
 	slide(&r, 1000, 0, 100);
 	run(&r, 3000);
-	CHECK(r.left_clicks == 3);
+	CHECK(r.left_clicks == 4);
 }
 
 static void rule6_not_during_a_locked_drag(void)
@@ -858,7 +1116,7 @@ static void rule6_not_just_before_a_press(void)
 {
 	rig r = dwell_rig(PF_DIAL_MAX);
 
-	slide(&r, INSIDE_1MM + 1, 0, 1);
+	hop(&r);
 	run(&r, 495);
 	r.in.switch1 = true;
 	run(&r, 8);
@@ -870,28 +1128,109 @@ static void rule6_not_just_before_a_press(void)
 	CHECK(r.left_clicks == 1);
 }
 
+/* Holds still until the device clicks, then waits `ms` more. */
+static rig clicked_rig(int ms)
+{
+	rig r = dwell_rig(PF_DIAL_MAX);
+
+	hop(&r);
+	run(&r, 500);
+	CHECK(r.out.left && r.left_clicks == 1);
+	run(&r, ms);
+	forget(&r);
+	return r;
+}
+
+static void rule6_a_late_press_is_the_same_click(void)
+{
+	/* It takes 9 ms for the press to count. */
+	for (int late = 50; late <= 290; late += 10) {
+		rig r = clicked_rig(late);
+
+		CHECK(!r.out.left);
+		tap(&r, &r.in.switch1);
+		run(&r, 1000);
+		CHECK(r.left_clicks == 0 && r.x == 0);
+
+		/* The next one is ordinary. */
+		tap(&r, &r.in.switch1);
+		CHECK(r.left_clicks == 1);
+	}
+
+	/* Only the first press belongs to it, however quick the next one is. */
+	rig r = clicked_rig(60);
+
+	tap(&r, &r.in.switch1);
+	tap(&r, &r.in.switch1);
+	CHECK(r.left_clicks == 1);
+	r = clicked_rig(60);
+	tap(&r, &r.in.switch2);
+	run(&r, 60);
+	tap(&r, &r.in.switch1);
+	CHECK(r.left_clicks == 1 && r.right_clicks == 1);
+
+	/* A press that comes later is a second click. So is moving first. */
+	r = clicked_rig(300);
+
+	tap(&r, &r.in.switch1);
+	CHECK(r.left_clicks == 1);
+
+	r = clicked_rig(60);
+	hop(&r);
+	tap(&r, &r.in.switch1);
+	CHECK(r.left_clicks == 1);
+
+	/* A right-click is never part of it. */
+	r = clicked_rig(60);
+	tap(&r, &r.in.switch2);
+	CHECK(r.right_clicks == 1);
+
+	/* Nor is a press after an ordinary click or right-click. */
+	r = new_rig();
+	tap(&r, &r.in.switch1);
+	tap(&r, &r.in.switch1);
+	CHECK(r.left_clicks == 2);
+	tap(&r, &r.in.switch2);
+	run(&r, 60);
+	tap(&r, &r.in.switch1);
+	CHECK(r.left_clicks == 3 && r.right_clicks == 1);
+}
+
 /* ---- 7. Right-click ---- */
 
 static void rule7_right_click_on_release(void)
 {
 	rig r = new_rig();
+	bool *contacts[] = {&r.in.mouse_right, &r.in.switch2};
 
-	close_switch(&r, &r.in.switch2);
-	slide(&r, INSIDE_1MM, 0, 100);
-	run(&r, 3000);
-	CHECK(r.right_clicks == 0);
-	open_switch(&r, &r.in.switch2);
-	CHECK(r.out.right && !r.out.left);
-	run(&r, 1000);
-	CHECK(r.right_clicks == 1 && r.left_clicks == 0 && r.scroll == 0);
-	CHECK(r.x == 0);
+	for (int i = 0; i < 2; i++) {
+		forget(&r);
+		close_switch(&r, contacts[i]);
+		run(&r, 3000);
+		CHECK(r.right_clicks == 0);
+		open_switch(&r, contacts[i]);
+		CHECK(r.out.right && !r.out.left);
+		run(&r, 1000);
+		CHECK(r.right_clicks == 1 && r.left_clicks == 0);
+		CHECK(r.scroll == 0 && r.x == 0);
+	}
+}
 
-	forget(&r);
-	close_switch(&r, &r.in.switch2);
-	slide(&r, INSIDE_1MM + 1, 0, 100);
-	open_switch(&r, &r.in.switch2);
-	run(&r, 1000);
-	CHECK(r.right_clicks == 0);
+static void rule7_a_slip_does_not_lose_it(void)
+{
+	/* Any slip either scrolls or right-clicks, and never does nothing. */
+	for (int slip = -80; slip <= 80; slip++) {
+		rig r = new_rig();
+		int past = abs(slip) - (STILL + 1);
+
+		close_switch(&r, &r.in.switch2);
+		slide(&r, 0, slip, 80);
+		open_switch(&r, &r.in.switch2);
+		run(&r, 1000);
+		CHECK((r.right_clicks == 1) == (r.scroll == 0));
+		CHECK(abs(r.scroll) == (past >= SCROLL_STEP));
+		CHECK(r.y == 0);
+	}
 }
 
 /* ---- 8. Scroll ---- */
@@ -899,17 +1238,16 @@ static void rule7_right_click_on_release(void)
 static void rule8_steps(void)
 {
 	rig r = new_rig();
-	const int two_mm = 252; /* 251.97 counts */
 
 	close_switch(&r, &r.in.switch2);
-	slide(&r, 0, INSIDE_1MM + 1, 1); /* starts scrolling here */
-	slide(&r, 0, two_mm - 1, 100);
+	slide(&r, 0, STILL + 1, 1); /* starts scrolling here */
+	slide_mouse(&r, 0, SCROLL_STEP * MOUSE_PER_POINTER - 1, 100);
 	CHECK(r.scroll == 0);
-	slide(&r, 0, 1, 1);
+	slide_mouse(&r, 0, 1, 1);
 	CHECK(r.scroll == -1); /* towards you is down */
-	slide(&r, 0, 9 * two_mm, 100);
+	slide(&r, 0, 9 * SCROLL_STEP, 100);
 	CHECK(r.scroll == -10);
-	slide(&r, 0, -20 * two_mm, 100);
+	slide(&r, 0, -20 * SCROLL_STEP, 100);
 	CHECK(r.scroll == 10);
 
 	/* The pointer has not moved, and no right-click follows. */
@@ -925,9 +1263,10 @@ static void rule8_sideways_does_nothing(void)
 
 	close_switch(&r, &r.in.switch2);
 	slide(&r, 5000, 0, 500);
+	CHECK(r.scroll == 0 && r.x == 0);
 	open_switch(&r, &r.in.switch2);
 	run(&r, 1000);
-	CHECK(r.scroll == 0 && r.x == 0 && r.right_clicks == 0);
+	CHECK(r.scroll == 0 && r.x == 0 && r.right_clicks == 1);
 }
 
 static void rule8_each_scroll_starts_from_zero(void)
@@ -936,11 +1275,30 @@ static void rule8_each_scroll_starts_from_zero(void)
 
 	for (int i = 0; i < 4; i++) {
 		close_switch(&r, &r.in.switch2);
-		slide(&r, 0, INSIDE_1MM + 1 + 200, 100);
+		slide(&r, 0, STILL + 1 + 30, 51);
 		open_switch(&r, &r.in.switch2);
 		run(&r, 400);
 	}
 	CHECK(r.scroll == 0);
+}
+
+static void rule8_shaking_does_not_scroll(void)
+{
+	for (int hz = 4; hz <= 10; hz += 2) {
+		rig r = steady_rig();
+
+		/* The shake helper is sideways, so turn the mouse. */
+		r.in.switch2 = true;
+		for (int t = 0, at = 0; t < 5000; t++) {
+			int to = (int)lround(4 * 197 * sin(2 * PI * hz * t / 1000));
+
+			r.in.dy = (int16_t)(to - at);
+			at = to;
+			step(&r);
+		}
+		open_switch(&r, &r.in.switch2);
+		CHECK(r.scroll == 0 && r.right_clicks == 1);
+	}
 }
 
 static void rule8_fast_scroll_loses_nothing(void)
@@ -948,38 +1306,72 @@ static void rule8_fast_scroll_loses_nothing(void)
 	rig r = new_rig();
 
 	close_switch(&r, &r.in.switch2);
-	slide(&r, 200, 0, 10);
-	r.in.dy = INT16_MIN; /* 130.05 steps, more than one report holds */
+	slide(&r, 100, 0, 10);
+	r.in.dy = INT16_MIN; /* 204.8 steps, more than one report holds */
 	step(&r);
 	CHECK(r.out.scroll == INT8_MAX);
 	step(&r);
-	CHECK(r.scroll == 130);
+	CHECK(r.scroll == 204);
 }
 
 static void rule8_freeze_after_scrolling(void)
 {
 	/* Coasting to a stop after release does not move the pointer. */
-	rig r = new_rig();
+	rig r = steady_rig();
 
-	r.in.steady = PF_DIAL_MAX;
 	close_switch(&r, &r.in.switch2);
 	slide(&r, 0, 5000, 500);
 	r.in.switch2 = false;
-	run(&r, 21);
-	slide(&r, 0, INSIDE_3MM, 100);
+	run(&r, 152);
+	forget(&r);
+	slide(&r, 0, STILL, 50);
 	run(&r, 1000);
-	CHECK(r.y == 0);
+	CHECK_NEAR(r.y, 0, 2);
+	CHECK(r.scroll == 0);
 
-	/* It ends once the puck is more than S from the release. */
+	/* A knock as the contact opens does not scroll. */
+	r = new_rig();
+	close_switch(&r, &r.in.switch2);
+	slide(&r, 0, 1000, 100);
+	forget(&r);
+	r.in.switch2 = false;
+	slide(&r, 0, 500, 20);
+	run(&r, 1000);
+	CHECK(r.y == 0 && r.scroll == 0 && r.right_clicks == 0);
+
+	/* The freeze ends once the pointer is more than S from the release. */
 	r = new_rig();
 	close_switch(&r, &r.in.switch2);
 	slide(&r, 0, 1000, 100);
 	open_switch(&r, &r.in.switch2);
-	slide(&r, INSIDE_1MM, 0, 10);
+	slide(&r, STILL, 0, 10);
 	CHECK(r.x == 0);
 	slide(&r, 1, 0, 1);
 	slide(&r, 50, 0, 10);
 	CHECK(r.x == 50);
+}
+
+static void rule8_wheel(void)
+{
+	rig r = new_rig();
+
+	/* It passes straight through, even while the pointer is frozen. */
+	r.in.wheel = 3;
+	step(&r);
+	CHECK(r.out.scroll == 3);
+	close_switch(&r, &r.in.switch1);
+	r.in.wheel = -2;
+	step(&r);
+	CHECK(r.out.scroll == -2 && r.out.left);
+	open_switch(&r, &r.in.switch1);
+
+	r.in.wheel = INT8_MIN;
+	step(&r);
+	CHECK(r.out.scroll == -INT8_MAX);
+	step(&r);
+	CHECK(r.out.scroll == -1);
+	step(&r);
+	CHECK(r.out.scroll == 0);
 }
 
 /* ---- 9. Overlap ---- */
@@ -988,25 +1380,24 @@ static void rule9_left_first(void)
 {
 	rig r = new_rig();
 
-	close_switch(&r, &r.in.puck);
+	close_switch(&r, &r.in.mouse_left);
 	close_switch(&r, &r.in.switch2);
 	slide(&r, 0, 1000, 100);
 	CHECK(r.out.left && r.scroll == 0 && r.y > 800);
-	open_switch(&r, &r.in.puck);
+	open_switch(&r, &r.in.mouse_left);
 	CHECK(!r.out.left);
 
 	/* The winner can be pressed again. The loser waits for both. */
-	close_switch(&r, &r.in.puck);
+	close_switch(&r, &r.in.switch1);
 	CHECK(r.out.left);
 	open_switch(&r, &r.in.switch2);
-	close_switch(&r, &r.in.switch2);
-	open_switch(&r, &r.in.puck);
-	open_switch(&r, &r.in.switch2);
+	close_switch(&r, &r.in.mouse_right);
+	open_switch(&r, &r.in.switch1);
+	open_switch(&r, &r.in.mouse_right);
 	run(&r, 1000);
 	CHECK(r.left_clicks == 2 && r.right_clicks == 0);
 
-	close_switch(&r, &r.in.switch2);
-	open_switch(&r, &r.in.switch2);
+	tap(&r, &r.in.switch2);
 	CHECK(r.right_clicks == 1);
 }
 
@@ -1021,8 +1412,7 @@ static void rule9_right_first(void)
 	CHECK(r.right_clicks == 1);
 	run(&r, 1000);
 	CHECK(!r.out.left);
-	close_switch(&r, &r.in.switch2);
-	open_switch(&r, &r.in.switch2);
+	tap(&r, &r.in.mouse_right);
 	CHECK(r.right_clicks == 2);
 	open_switch(&r, &r.in.switch1);
 	run(&r, 1000);
@@ -1043,32 +1433,185 @@ static void rule9_tie(void)
 	CHECK(r.left_clicks == 1 && r.right_clicks == 0);
 }
 
-static void rule9_loser_does_not_hold_up_the_pointer(void)
+static void rule9_extra_contacts_do_not_hold_up_the_pointer(void)
+{
+	rig r = new_rig();
+	bool *contacts[] = {&r.in.switch2, &r.in.mouse_left};
+
+	/* Neither the loser nor a second left contact changes anything. */
+	close_switch(&r, &r.in.switch1);
+	slide(&r, 500, 0, 50);
+	for (int i = 0; i < 2; i++) {
+		for (int t = 0; t < 60; t++) {
+			*contacts[i] = t < 30;
+			slide(&r, 7, 0, 1);
+			CHECK(r.out.dx == 7);
+		}
+	}
+
+	/* The same for a second right contact while scrolling. */
+	r = new_rig();
+	close_switch(&r, &r.in.switch2);
+	slide(&r, 0, STILL + 1, 1);
+	for (int t = 0; t < 60; t++) {
+		r.in.mouse_right = t < 30;
+		slide(&r, 0, SCROLL_STEP, 1);
+		CHECK(r.out.scroll == -1);
+	}
+}
+
+/* ---- 10. Reposition ---- */
+
+static void rule10_the_hand_moves_and_the_pointer_does_not(void)
 {
 	rig r = new_rig();
 
-	close_switch(&r, &r.in.switch1);
-	slide(&r, 500, 0, 50);
-	forget(&r);
-	r.in.switch2 = true;
-	for (int i = 0; i < 30; i++) {
-		slide(&r, 7, 0, 1);
-		CHECK(r.out.dx == 7);
+	close_switch(&r, &r.in.switch3);
+	slide(&r, 3000, -2000, 500);
+	run(&r, 5000);
+	slide(&r, 3000, -2000, 500);
+	CHECK(r.x == 0 && r.y == 0 && r.scroll == 0);
+	open_switch(&r, &r.in.switch3);
+	run(&r, 1000);
+	CHECK(r.x == 0 && r.y == 0);
+	CHECK(r.left_clicks == 0 && r.right_clicks == 0);
+	slide(&r, 100, 0, 100);
+	CHECK(r.x == 100);
+}
+
+static void rule10_freezes_like_a_press(void)
+{
+	rig r = new_rig();
+
+	/* A knock while it closes, and one after letting go. */
+	r.in.switch3 = true;
+	slide(&r, 80, 0, 8);
+	run(&r, 100);
+	slide(&r, 80, 0, 8);
+	r.in.switch3 = false;
+	slide(&r, 80, 0, 21);
+	slide(&r, STILL, 0, 200);
+	CHECK(r.x == 0);
+	run(&r, 101);
+	slide(&r, 5, 0, 1);
+	CHECK(r.x == 5);
+
+	/* A contact that opens again was not a press. */
+	r = new_rig();
+	r.in.switch3 = true;
+	slide(&r, 80, 0, 8);
+	CHECK(r.x == 0);
+	r.in.switch3 = false;
+	step(&r);
+	CHECK(r.x == 80);
+
+	/* The end of a quick return does not come out with Steady full. */
+	r = steady_rig();
+	close_switch(&r, &r.in.switch3);
+	slide(&r, -2000, 0, 300);
+	open_switch(&r, &r.in.switch3);
+	run(&r, 1000);
+	CHECK(r.x == 0);
+}
+
+static void rule10_works_in_a_drag(void)
+{
+	rig r = new_rig();
+
+	drag(&r);
+	close_switch(&r, &r.in.switch3);
+	slide(&r, -1000, 0, 100);
+	open_switch(&r, &r.in.switch3);
+	run(&r, 400);
+	CHECK(r.out.left && r.x == 0 && r.left_clicks == 0);
+	slide(&r, 100, 0, 100);
+	CHECK(r.x == 100);
+
+	/* The same with a locked drag, which it does not let go. */
+	r = locked_rig();
+	close_switch(&r, &r.in.switch3);
+	slide(&r, -1000, 0, 100);
+	open_switch(&r, &r.in.switch3);
+	run(&r, 400);
+	CHECK(r.out.left && r.out.light && r.x == 0);
+	slide(&r, 100, 0, 100);
+	CHECK(r.x == 100);
+}
+
+static void rule10_works_in_a_scroll(void)
+{
+	for (int full = 0; full < 2; full++) {
+		rig r = full ? steady_rig() : new_rig();
+
+		/* Three short strokes add up to a long scroll. */
+		close_switch(&r, &r.in.switch2);
+		for (int i = 0; i < 3; i++) {
+			slide(&r, 0, 420, 300);
+			run(&r, 700);
+			close_switch(&r, &r.in.switch3);
+			slide(&r, 0, -420, 300);
+			open_switch(&r, &r.in.switch3);
+			run(&r, 700);
+		}
+		open_switch(&r, &r.in.switch2);
+		run(&r, 1000);
+		CHECK_NEAR(r.scroll, -30, 1 + full);
+		CHECK(r.y == 0 && r.right_clicks == 0);
 	}
+}
+
+static void rule10_buttons_carry_on(void)
+{
+	rig r = new_rig();
+
+	close_switch(&r, &r.in.switch3);
+	tap(&r, &r.in.switch1);
+	CHECK(r.left_clicks == 1);
+	tap(&r, &r.in.switch2);
+	CHECK(r.right_clicks == 1);
+
+	/* A click does not thaw the pointer while it is held. */
+	run(&r, 1000);
+	slide(&r, 1000, 0, 100);
+	CHECK(r.x == 0);
+
+	/* It is not part of rule 9. */
+	open_switch(&r, &r.in.switch3);
+	run(&r, 1000);
+	close_switch(&r, &r.in.switch1);
+	close_switch(&r, &r.in.switch3);
+	CHECK(r.out.left);
+	open_switch(&r, &r.in.switch1);
+	close_switch(&r, &r.in.switch2);
+	open_switch(&r, &r.in.switch2);
+	CHECK(r.right_clicks == 2);
+}
+
+static void rule10_holding_still(void)
+{
+	rig r = dwell_rig(PF_DIAL_MAX);
+
+	hop(&r);
+	run(&r, 100);
+	close_switch(&r, &r.in.switch3);
+	slide(&r, 1000, 0, 100);
+	run(&r, 3000);
+	open_switch(&r, &r.in.switch3);
+	run(&r, 3000);
+	CHECK(r.left_clicks == 0);
+	hop(&r);
+	run(&r, 1000);
+	CHECK(r.left_clicks == 1);
 }
 
 /* ---- Clicks made by the device ---- */
 
 static void own_click_lasts_50_ms(void)
 {
-	rig r = dwell_rig(PF_DIAL_MAX);
+	rig r = clicked_rig(0);
 
-	slide(&r, INSIDE_1MM + 1, 0, 1);
-	run(&r, 500);
-	CHECK(r.out.left);
-	forget(&r);
 	slide(&r, 490, 0, 49);
-	CHECK(r.out.left);
+	CHECK(r.out.left && r.x == 0);
 	slide(&r, 10, 0, 1);
 	CHECK(!r.out.left && r.x == 0);
 	slide(&r, 10, 0, 1);
@@ -1085,11 +1628,22 @@ static void own_click_lasts_50_ms(void)
 	CHECK(!r.out.right && r.x == 0);
 }
 
+static void own_click_freezes_like_a_release(void)
+{
+	rig r = clicked_rig(200);
+
+	slide(&r, STILL, 0, 50);
+	CHECK(r.x == 0);
+	run(&r, 100);
+	slide(&r, 5, 0, 1);
+	CHECK(r.x == 5);
+}
+
 static void own_click_starts_with_the_pointer_still(void)
 {
 	rig r = dwell_rig(PF_DIAL_MAX);
 
-	slide(&r, INSIDE_1MM + 1, 0, 1);
+	hop(&r);
 	run(&r, 499);
 	slide(&r, 10, 0, 1);
 	CHECK(r.out.left && r.out.dx == 0);
@@ -1108,13 +1662,12 @@ static void own_click_ends_at_a_new_press(void)
 	CHECK(!r.out.right && r.out.left);
 
 	/* A left press takes over a hold-still click, so it stays one click. */
-	r = dwell_rig(PF_DIAL_MAX);
-	slide(&r, INSIDE_1MM + 1, 0, 1);
-	run(&r, 500);
-	CHECK(r.out.left);
+	r = clicked_rig(0);
 	r.in.switch1 = true;
 	run(&r, 500);
-	CHECK(r.out.left && r.left_clicks == 1);
+	CHECK(r.out.left && r.left_clicks == 0);
+	slide(&r, 100, 0, 100);
+	CHECK(r.x == 100 - (STILL + 1));
 	open_switch(&r, &r.in.switch1);
 	CHECK(!r.out.left);
 }
@@ -1123,15 +1676,14 @@ static void own_click_ends_at_a_new_press(void)
 
 static void closed_at_power_up(void)
 {
-	for (int i = 0; i < 3; i++) {
-		rig r = {.dt = 1};
-		bool *contacts[] = {&r.in.puck, &r.in.switch1, &r.in.switch2};
+	for (int i = 0; i < PF_CONTACTS; i++) {
+		rig r = cold_rig();
+		bool *contacts[] = {&r.in.mouse_left, &r.in.mouse_right,
+				    &r.in.switch1, &r.in.switch2, &r.in.switch3};
+		bool *other = i == PF_SWITCH1 ? &r.in.mouse_left : &r.in.switch1;
 
-		r.in.speed = PF_DIAL_MAX;
 		r.in.hold_still = PF_DIAL_MAX;
-		r.in.puck_click = r.in.sensor_ok = r.in.usb_ok = true;
 		*contacts[i] = true;
-		pf_init(&r.core);
 		run(&r, 5000);
 		slide(&r, 0, 1000, 100);
 		CHECK(r.y == 1000);
@@ -1140,28 +1692,29 @@ static void closed_at_power_up(void)
 		/* The others work, and so does holding still. */
 		run(&r, 1000);
 		CHECK(r.left_clicks == 1);
-		close_switch(&r, contacts[(i + 1) % 2]);
+		close_switch(&r, other);
 		CHECK(r.out.left);
-		open_switch(&r, contacts[(i + 1) % 2]);
+		open_switch(&r, other);
+		run(&r, 1000);
 
 		/* Once it has opened, it is an ordinary switch. */
 		forget(&r);
 		open_switch(&r, contacts[i]);
 		CHECK(r.left_clicks == 0 && r.right_clicks == 0);
 		close_switch(&r, contacts[i]);
+		slide(&r, 15, 0, 15);
+		CHECK(r.x == 0);
 		open_switch(&r, contacts[i]);
-		CHECK(r.left_clicks + r.right_clicks == 1);
+		CHECK(r.left_clicks + r.right_clicks == (i != PF_SWITCH3));
 	}
 }
 
 static void flicker_at_power_up(void)
 {
 	/* Open for less than 20 ms does not count as open. */
-	rig r = {.dt = 1};
+	rig r = cold_rig();
 
-	r.in.sensor_ok = r.in.usb_ok = true;
 	r.in.switch1 = true;
-	pf_init(&r.core);
 	step(&r);
 	r.in.switch1 = false;
 	run(&r, 1 + 19);
@@ -1174,110 +1727,150 @@ static void flicker_at_power_up(void)
 	CHECK(r.left_clicks == 1);
 }
 
-static void drag_lock_on_at_power_up(void)
+static void slide_switches_at_power_up(void)
 {
-	rig r = {.dt = 1};
+	rig r = cold_rig();
 
-	r.in.drag_lock = r.in.sensor_ok = r.in.usb_ok = true;
-	pf_init(&r.core);
+	r.in.drag_lock = true;
 	step(&r);
 	hold_switch1(&r, 1000);
 	CHECK(r.out.light);
-}
 
-static void puck_click_at_power_up(void)
-{
 	for (int on = 0; on < 2; on++) {
-		rig r = {.dt = 1};
-
-		r.in.puck_click = on;
-		r.in.sensor_ok = r.in.usb_ok = true;
-		pf_init(&r.core);
+		r = cold_rig();
+		r.in.mouse_buttons = on;
 		step(&r);
-		r.in.puck = true;
+		r.in.mouse_left = true;
 		run(&r, 9);
 		CHECK(r.out.left == (on == 1));
 	}
 }
 
-static void usb_loss_releases_everything(void)
+static void computer_loss_releases_everything(void)
 {
 	rig r = locked_rig();
 
-	r.in.usb_ok = false;
+	r.in.computer_ok = false;
 	slide(&r, 500, 0, 1);
 	CHECK(!r.out.left && !r.out.light && r.out.dx == 0);
+	r.in.wheel = 5;
 	slide(&r, 500, 0, 100);
-	r.in.usb_ok = true;
+	r.in.computer_ok = true;
 	run(&r, 1000);
-	CHECK(!r.out.left && !r.out.light && r.x == 0);
+	CHECK(!r.out.left && !r.out.light && r.x == 0 && r.scroll == 0);
 	slide(&r, 500, 0, 100);
 	CHECK(r.x == 500);
 }
 
-static void usb_loss_with_a_switch_held(void)
+static void computer_loss_with_something_held(void)
 {
-	for (int i = 0; i < 3; i++) {
+	for (int i = 0; i < PF_SWITCH3; i++) {
 		rig r = new_rig();
-		bool *contacts[] = {&r.in.puck, &r.in.switch1, &r.in.switch2};
+		bool *contacts[] = {&r.in.mouse_left, &r.in.mouse_right,
+				    &r.in.switch1, &r.in.switch2};
 
 		/* Held through the loss, or closed during it: not a press. */
 		for (int during = 0; during < 2; during++) {
 			if (!during) {
 				close_switch(&r, contacts[i]);
 			}
-			r.in.usb_ok = false;
+			r.in.computer_ok = false;
 			run(&r, 100);
 			*contacts[i] = true;
 			run(&r, 2);
-			r.in.usb_ok = true;
+			r.in.computer_ok = true;
 			forget(&r);
 			run(&r, 2000);
 			open_switch(&r, contacts[i]);
 			CHECK(r.left_clicks == 0 && r.right_clicks == 0);
-			close_switch(&r, contacts[i]);
-			open_switch(&r, contacts[i]);
+			tap(&r, contacts[i]);
 			CHECK(r.left_clicks + r.right_clicks == 1);
 			run(&r, 1000);
 		}
 	}
 }
 
-static void usb_loss_drops_steadied_movement_and_waits(void)
+static void computer_loss_drops_steadied_movement_and_waits(void)
 {
 	rig r = dwell_rig(PF_DIAL_MAX);
 
 	r.in.steady = PF_DIAL_MAX;
 	slide(&r, 3000, 0, 100);
-	r.in.usb_ok = false;
+	r.in.computer_ok = false;
 	step(&r);
-	r.in.usb_ok = true;
+	r.in.computer_ok = true;
 	forget(&r);
 	run(&r, 3000);
 	CHECK(r.x == 0 && r.left_clicks == 0);
 }
 
-static void sensor_failure_keeps_switches_working(void)
+static void waking_the_computer(void)
+{
+	for (int i = 0; i < PF_CONTACTS; i++) {
+		rig r = new_rig();
+		bool *contacts[] = {&r.in.mouse_left, &r.in.mouse_right,
+				    &r.in.switch1, &r.in.switch2, &r.in.switch3};
+
+		/* Something held as it falls asleep, or a movement, does not. */
+		close_switch(&r, contacts[i]);
+		CHECK(r.wakes == 0);
+		r.in.computer_ok = false;
+		run(&r, 1000);
+		slide(&r, 1000, 0, 100);
+		open_switch(&r, contacts[i]);
+		CHECK(r.wakes == 0);
+
+		/* A press does, once, and does nothing else. */
+		*contacts[i] = true;
+		run(&r, 1 + 7);
+		CHECK(r.wakes == 0);
+		run(&r, 1);
+		CHECK(r.out.wake);
+		run(&r, 1000);
+		CHECK(r.wakes == 1);
+		r.in.computer_ok = true;
+		forget(&r);
+		run(&r, 1000);
+		open_switch(&r, contacts[i]);
+		run(&r, 1000);
+		CHECK(r.left_clicks == 0 && r.right_clicks == 0 && r.wakes == 0);
+	}
+
+	/* A hand resting on buttons that are turned off does not. */
+	rig r = new_rig();
+
+	r.in.mouse_buttons = false;
+	run(&r, 100);
+	r.in.computer_ok = false;
+	run(&r, 100);
+	tap(&r, &r.in.mouse_left);
+	tap(&r, &r.in.mouse_right);
+	CHECK(r.wakes == 0);
+	tap(&r, &r.in.switch1);
+	CHECK(r.wakes == 1);
+}
+
+static void no_mouse_keeps_switches_working(void)
 {
 	rig r = dwell_rig(PF_DIAL_MAX);
 
 	slide(&r, 1000, 0, 100);
 	forget(&r);
-	r.in.sensor_ok = false;
+	r.in.mouse_ok = false;
+	r.in.wheel = 5;
 	slide(&r, 1000, 1000, 100);
-	CHECK(r.x == 0 && r.y == 0);
+	CHECK(r.x == 0 && r.y == 0 && r.scroll == 0);
 	run(&r, 3000);
 	CHECK(r.left_clicks == 0);
-	close_switch(&r, &r.in.puck);
+	close_switch(&r, &r.in.switch1);
 	CHECK(r.out.left);
-	open_switch(&r, &r.in.puck);
+	open_switch(&r, &r.in.switch1);
 	CHECK(!r.out.left);
-	close_switch(&r, &r.in.switch2);
-	open_switch(&r, &r.in.switch2);
+	tap(&r, &r.in.switch2);
 	CHECK(r.right_clicks == 1);
 
-	/* Recovering is not a reason to click. Moving again is. */
-	r.in.sensor_ok = true;
+	/* Plugging one in is not a reason to click. Moving it is. */
+	r.in.mouse_ok = true;
 	run(&r, 3000);
 	CHECK(r.left_clicks == 1);
 	slide(&r, 1000, 0, 100);
@@ -1285,43 +1878,66 @@ static void sensor_failure_keeps_switches_working(void)
 	CHECK(r.x == 1000 && r.left_clicks == 2);
 }
 
-static void sensor_failure_retries_and_blinks(void)
+static void no_mouse_lets_go_of_its_buttons(void)
+{
+	rig r = new_rig();
+
+	close_switch(&r, &r.in.mouse_left);
+	r.in.mouse_ok = false;
+	step(&r);
+	CHECK(!r.out.left);
+	run(&r, 100);
+
+	/* A button held while it is plugged in must open first. */
+	r.in.mouse_ok = true;
+	run(&r, 1000);
+	CHECK(!r.out.left);
+	open_switch(&r, &r.in.mouse_left);
+	close_switch(&r, &r.in.mouse_left);
+	CHECK(r.out.left && r.left_clicks == 2);
+
+	/* Switch 1 holds on by itself. */
+	close_switch(&r, &r.in.switch1);
+	r.in.mouse_ok = false;
+	run(&r, 1000);
+	CHECK(r.out.left);
+}
+
+static void no_mouse_blinks(void)
 {
 	rig r = locked_rig();
 
-	r.in.sensor_ok = false;
-	step(&r);
+	r.in.mouse_ok = false;
 	for (int second = 0; second < 5; second++) {
-		CHECK(r.out.light);
-		run(&r, 499);
-		CHECK(r.out.light);
-		run(&r, 1);
-		CHECK(!r.out.light);
-		run(&r, 499);
-		CHECK(!r.out.light && r.retries == second);
-		run(&r, 1);
-		CHECK(r.out.retry_sensor && r.retries == second + 1);
+		for (int ms = 0; ms < 1000; ms++) {
+			step(&r);
+			CHECK(r.out.light == (ms < 500));
+		}
 	}
 
 	/* The drag is still locked. */
-	r.in.sensor_ok = true;
+	r.in.mouse_ok = true;
 	run(&r, 2000);
-	CHECK(r.out.left && r.out.light && r.retries == 5);
+	CHECK(r.out.left && r.out.light);
 
-	/* A second failure starts its own second. */
+	/* Losing it again starts a new blink. */
 	r = new_rig();
-	r.in.sensor_ok = false;
+	r.in.mouse_ok = false;
 	run(&r, 700);
 	CHECK(!r.out.light);
-	r.in.sensor_ok = true;
-	run(&r, 10);
-	r.in.sensor_ok = false;
+	r.in.mouse_ok = true;
+	step(&r);
+	CHECK(!r.out.light);
+	r.in.mouse_ok = false;
 	step(&r);
 	CHECK(r.out.light);
-	run(&r, 999);
-	CHECK(r.retries == 0);
-	run(&r, 1);
-	CHECK(r.retries == 1);
+
+	/* It stays dark while the computer is away. */
+	r.in.computer_ok = false;
+	for (int ms = 0; ms < 2000; ms++) {
+		step(&r);
+		CHECK(!r.out.light);
+	}
 }
 
 /* ---- How often it is called ---- */
@@ -1337,22 +1953,23 @@ typedef struct {
 	int x, y, scroll;
 } log_book;
 
-/* Where the puck is after `t` ms, in counts along both axes. */
-static int puck_at(int t)
+/* Where the mouse is after `t` ms, in mouse counts along both axes. */
+static int mouse_at(int t)
 {
-	/* Slides at 40 mm/s from the first time to the second. */
+	/* Slides one pointer count a ms from the first time to the second. */
 	static const int slides[][3] = {
 		{503, 807, 1},	   {2411, 2749, -1},  {6013, 6411, 1},
 		{9107, 9309, -1},  {11203, 11502, 1}, {15111, 15333, 1},
 	};
-	double mm = 0;
+	int at = 0;
 
 	for (size_t i = 0; i < sizeof(slides) / sizeof(slides[0]); i++) {
 		int from = slides[i][0], to = slides[i][1];
+		int until = t < from ? from : t > to ? to : t;
 
-		mm += slides[i][2] * 0.040 * (fmin(fmax(t, from), to) - from);
+		at += slides[i][2] * MOUSE_PER_POINTER * (until - from);
 	}
-	return (int)lround(mm * COUNTS_PER_MM);
+	return at;
 }
 
 static bool between(int t, int from, int to)
@@ -1371,11 +1988,12 @@ static log_book play(uint16_t dt, uint16_t steady)
 	for (int t = dt; t < 18000; t += dt) {
 		pf_output was = r.out;
 
-		r.in.dx = r.in.dy = (int16_t)(puck_at(t) - puck_at(t - dt));
+		r.in.dx = r.in.dy = (int16_t)(mouse_at(t) - mouse_at(t - dt));
 		r.in.switch1 = between(t, 3203, 3291) || between(t, 5507, 7009) ||
 			       between(t, 8001, 8077);
-		r.in.switch2 = between(t, 4001, 4113) || between(t, 9001, 9404) ||
+		r.in.switch2 = between(t, 4001, 4113) || between(t, 9001, 9804) ||
 			       between(t, 14007, 14051);
+		r.in.switch3 = between(t, 15053, 15403);
 		r.in.drag_lock = between(t, 5101, 10003);
 		step(&r);
 
@@ -1398,7 +2016,7 @@ static log_book play(uint16_t dt, uint16_t steady)
 static void call_rate_does_not_change_results(void)
 {
 	const uint16_t dials[] = {0, 30000, PF_DIAL_MAX};
-	const char *wanted = "LlLlRrLOloLlRrLl";
+	const char *wanted = "LlLlRrLOloLlRr";
 
 	for (int d = 0; d < 3; d++) {
 		log_book best = play(1, dials[d]);
@@ -1406,7 +2024,7 @@ static void call_rate_does_not_change_results(void)
 		/* Worked out by hand from the times in play(): capitals are on,
 		 * small letters off, for Left, Right and the light (O). */
 		CHECK(best.count == (int)strlen(wanted));
-		for (int i = 0; i < best.count; i++) {
+		for (int i = 0; i < best.count && i < (int)strlen(wanted); i++) {
 			CHECK(best.events[i].what == wanted[i]);
 		}
 		CHECK(best.scroll >= 2);
@@ -1422,8 +2040,8 @@ static void call_rate_does_not_change_results(void)
 				CHECK(got.events[i].at >= best.events[i].at);
 				CHECK(got.events[i].at <= best.events[i].at + late);
 			}
-			/* At most two of the slides start frozen, at 40 mm/s. */
-			CHECK_NEAR(got.x, best.x, 2 * late * 0.040 * COUNTS_PER_MM);
+			/* Two slides meet a freeze, at one count a ms. */
+			CHECK_NEAR(got.x, best.x, 2 * late);
 			CHECK_NEAR(got.scroll, best.scroll, 1);
 			CHECK(got.x == got.y);
 		}
@@ -1446,13 +2064,12 @@ static void timers_do_not_wrap(void)
 
 static void no_time_passing_is_harmless(void)
 {
-	rig r = new_rig();
+	rig r = steady_rig();
 
-	r.in.steady = PF_DIAL_MAX;
 	slide(&r, 1000, 0, 100);
 	r.dt = 0;
 	for (int i = 0; i < 100; i++) {
-		r.in.dx = 10;
+		r.in.dx = 10 * MOUSE_PER_POINTER;
 		step(&r);
 	}
 	r.dt = 1;
@@ -1481,45 +2098,53 @@ static uint16_t random_dial(void)
 
 static void change_something(rig *r, int *vx, int *vy, bool plain)
 {
-	switch (rnd(plain ? 7 : 13)) {
+	switch (rnd(plain ? 9 : 16)) {
 	case 0:
-		r->in.puck = !r->in.puck;
+		r->in.mouse_left = !r->in.mouse_left;
 		break;
 	case 1:
-		r->in.switch1 = !r->in.switch1;
+		r->in.mouse_right = !r->in.mouse_right;
 		break;
 	case 2:
-		r->in.switch2 = !r->in.switch2;
+		r->in.switch1 = !r->in.switch1;
 		break;
 	case 3:
+		r->in.switch2 = !r->in.switch2;
+		break;
 	case 4:
+	case 5:
 		*vx = (int)rnd(61) - 30;
 		*vy = (int)rnd(61) - 30;
 		break;
-	case 5:
+	case 6:
 		*vx = *vy = 0;
 		break;
-	case 6:
-		r->in.puck = r->in.switch1 = r->in.switch2 = false;
-		break;
 	case 7:
+	case 8:
+		r->in.mouse_left = r->in.mouse_right = false;
+		r->in.switch1 = r->in.switch2 = false;
+		break;
+	case 9:
 		r->in.drag_lock = !r->in.drag_lock;
 		break;
-	case 8:
+	case 10:
 		r->in.steady = random_dial();
 		r->in.speed = random_dial();
 		break;
-	case 9:
+	case 11:
 		r->in.hold_still = random_dial();
 		break;
-	case 10:
-		r->in.sensor_ok = rnd(3) != 0;
-		break;
-	case 11:
-		r->in.usb_ok = rnd(3) != 0;
-		break;
 	case 12:
-		r->in.puck_click = !r->in.puck_click;
+		r->in.mouse_ok = rnd(3) != 0;
+		break;
+	case 13:
+		r->in.computer_ok = rnd(3) != 0;
+		break;
+	case 14:
+		r->in.mouse_buttons = !r->in.mouse_buttons;
+		break;
+	case 15:
+		r->in.switch3 = !r->in.switch3;
 		break;
 	}
 }
@@ -1528,10 +2153,11 @@ static void random_run(uint32_t seed)
 {
 	rig r = new_rig();
 	int vx = 0, vy = 0, next = 0;
-	int all_open_ms = 0, down_ms = 0, since_switch2 = 1000;
-	int puck_off_ms = 0;
-	/* Plain runs keep Steady and hold still off, so the test can work out
-	 * for itself how far the puck is from where it was pressed. */
+	int all_open_ms = 0, down_ms = 0, since_right = 1000;
+	int mouse_off_ms = 0, switch3_ms = 0;
+	bool switch3_works = true;
+	/* Plain runs keep Steady, hold still and switch 3 off, so the test can
+	 * work out for itself how far the pointer is from the last press. */
 	bool plain = seed % 2;
 	bool in_press = false;
 	double px = 0, py = 0;
@@ -1539,7 +2165,7 @@ static void random_run(uint32_t seed)
 	random_state = seed * 2654435761u + 1;
 	for (int t = 0; t < 60000; t += r.dt) {
 		bool was_left = r.out.left, was_frozen = r.core.frozen;
-		bool open;
+		bool mouse_off, open;
 
 		if (t >= next) {
 			change_something(&r, &vx, &vy, plain);
@@ -1548,32 +2174,51 @@ static void random_run(uint32_t seed)
 		r.dt = (uint16_t)(1 + rnd(10));
 		r.in.dx = (int16_t)(vx * r.dt);
 		r.in.dy = (int16_t)(vy * r.dt);
-		px += r.in.dx;
-		py += r.in.dy;
+		px += r.in.dx / (double)MOUSE_PER_POINTER;
+		py += r.in.dy / (double)MOUSE_PER_POINTER;
 		step(&r);
 
-		puck_off_ms = r.in.puck_click ? 0 : puck_off_ms + r.dt;
-		open = (!r.in.puck || puck_off_ms > 40) && !r.in.switch1 &&
-		       !r.in.switch2;
+		mouse_off = !r.in.mouse_buttons || !r.in.mouse_ok;
+		mouse_off_ms = mouse_off ? mouse_off_ms + r.dt : 0;
+		open = !r.in.switch1 && !r.in.switch2 &&
+		       ((!r.in.mouse_left && !r.in.mouse_right) ||
+			mouse_off_ms > 40);
 		all_open_ms = open ? all_open_ms + r.dt : 0;
-		since_switch2 = r.in.switch2 ? 0 : since_switch2 + r.dt;
+		since_right = r.in.mouse_right || r.in.switch2
+				      ? 0
+				      : since_right + r.dt;
 		down_ms = r.out.left || r.out.right ? down_ms + r.dt : 0;
 
 		CHECK(!(r.out.left && r.out.right));
-		if (!r.in.usb_ok) {
-			CHECK(!r.out.left && !r.out.right && !r.out.scroll);
-			CHECK(!r.out.dx && !r.out.dy);
+		if (!r.in.computer_ok) {
+			CHECK(!r.out.left && !r.out.right && !r.out.light);
+			CHECK(!r.out.dx && !r.out.dy && !r.out.scroll);
+		} else {
+			CHECK(!r.out.wake);
 		}
 		if (was_frozen || r.core.frozen) {
 			CHECK(!r.out.dx && !r.out.dy);
 		}
 		if (r.out.scroll) {
-			CHECK(!r.out.dx && !r.out.dy && since_switch2 <= 40);
+			CHECK(!r.out.dx && !r.out.dy && since_right <= 200);
 		}
-		/* With every switch open and no lock, only the device's own
+
+		/* Switch 3 stops everything that moves, whatever else happens. */
+		if (!r.in.computer_ok) {
+			switch3_works = false;
+		} else if (!r.in.switch3) {
+			switch3_works = switch3_works || switch3_ms < -200;
+		}
+		switch3_ms = r.in.switch3 ? (switch3_ms > 0 ? switch3_ms : 0) + r.dt
+					  : (switch3_ms < 0 ? switch3_ms : 0) - r.dt;
+		if (switch3_works && switch3_ms > 30) {
+			CHECK(!r.out.dx && !r.out.dy && !r.out.scroll);
+		}
+
+		/* With everything open and no lock, only the device's own
 		 * clicks hold a button, and only for 50 ms. */
-		if (all_open_ms > 100 && !r.core.locked) {
-			CHECK(down_ms <= 60 + 50);
+		if (all_open_ms > 200 && !r.core.locked) {
+			CHECK(down_ms <= 60 + 160);
 			if (plain) {
 				CHECK(!r.out.left && !r.out.right);
 			}
@@ -1584,7 +2229,7 @@ static void random_run(uint32_t seed)
 				in_press = true;
 				px = py = 0;
 			}
-			if (!r.out.left || hypot(px, py) > INSIDE_1MM) {
+			if (!r.out.left || hypot(px, py) > STILL) {
 				in_press = false;
 			}
 			if (in_press) {
@@ -1597,15 +2242,18 @@ static void random_run(uint32_t seed)
 	}
 
 	/* However it ends, letting go and pressing once frees every button. */
-	r.in.puck = r.in.switch1 = r.in.switch2 = false;
-	r.in.usb_ok = true;
-	r.in.hold_still = 0;
+	r.in.mouse_left = r.in.mouse_right = false;
+	r.in.switch1 = r.in.switch2 = r.in.switch3 = false;
+	r.in.computer_ok = r.in.mouse_ok = true;
+	r.in.hold_still = r.in.steady = r.in.speed = 0;
 	r.dt = 1;
 	run(&r, 500);
-	close_switch(&r, &r.in.switch1);
-	open_switch(&r, &r.in.switch1);
-	run(&r, 100);
+	tap(&r, &r.in.switch1);
+	run(&r, 500);
 	CHECK(!r.out.left && !r.out.right && !r.core.locked);
+	forget(&r);
+	slide(&r, 100, 0, 100);
+	CHECK(r.x == 100 || r.x == 99);
 }
 
 static void random_input(void)
@@ -1626,7 +2274,7 @@ static const struct {
 	void (*function)(void);
 	const char *name;
 } tests[] = {
-	TEST(rule1_gain, "1 Move: gain at both ends and the middle"),
+	TEST(rule1_gain, "1 Move: gain at both ends and between"),
 	TEST(rule1_slow_movement_is_kept, "1 Move: slow movement is kept"),
 	TEST(rule1_no_acceleration, "1 Move: no acceleration"),
 	TEST(rule1_extreme_counts, "1 Move: extreme counts"),
@@ -1634,58 +2282,78 @@ static const struct {
 	TEST(rule2_full, "2 Steady: shake, slow movement and lag at full"),
 	TEST(rule2_in_between, "2 Steady: lag rises evenly"),
 	TEST(rule2_ends_in_the_same_place, "2 Steady: ends in the same place"),
-	TEST(rule3_either_switch_is_left, "3 Click: puck and switch 1"),
+	TEST(rule3_either_contact_is_left, "3 Click: mouse button and switch 1"),
 	TEST(rule3_both_together_are_one_click, "3 Click: both make one click"),
-	TEST(rule3_timing, "3 Click: 8 ms and 20 ms"),
+	TEST(rule3_timing, "3 Click: 8 ms, and 20 to 150 ms"),
 	TEST(rule3_bounce, "3 Click: bounce"),
+	TEST(rule3_shaky_press, "3 Click: a shaky press is one click"),
 	TEST(rule3_one_reading_is_never_a_press, "3 Click: one reading is not a press"),
-	TEST(rule3_puck_click_off, "3 Click: Puck click off"),
-	TEST(rule3_turning_puck_click_on, "3 Click: turning Puck click on"),
-	TEST(rule3_turning_puck_click_off, "3 Click: turning Puck click off"),
+	TEST(rule3_mouse_buttons_off, "3 Click: Mouse buttons off"),
+	TEST(rule3_turning_mouse_buttons_on, "3 Click: turning Mouse buttons on"),
+	TEST(rule3_turning_mouse_buttons_off, "3 Click: turning Mouse buttons off"),
 	TEST(rule4_still_distance, "4 Freeze: just inside and just outside S"),
-	TEST(rule4_still_distance_grows_evenly, "4 Freeze: S rises evenly"),
+	TEST(rule4_still_distance_follows_the_pointer, "4 Freeze: S is pointer distance"),
+	TEST(rule4_still_distance_with_steady_on, "4 Freeze: S with Steady full"),
 	TEST(rule4_frozen_movement_is_thrown_away, "4 Freeze: movement is thrown away"),
 	TEST(rule4_thaws_after_release, "4 Freeze: ends 300 ms after release"),
-	TEST(rule4_each_press_starts_again, "4 Freeze: each press starts again"),
+	TEST(rule4_never_thaws_while_held, "4 Freeze: lasts while held"),
+	TEST(rule4_each_press_starts_again, "4 Freeze: each press and release starts again"),
 	TEST(rule4_knock_while_the_contact_closes, "4 Freeze: knock while closing"),
-	TEST(rule4_steadying_lets_nothing_through, "4 Freeze: held-back movement is dropped"),
+	TEST(rule4_letting_go_of_a_drag, "4 Freeze: knock while letting go of a drag"),
+	TEST(rule4_a_flicker_in_a_drag_loses_nothing, "4 Freeze: flicker in a drag"),
+	TEST(rule4_the_drop_does_not_glide, "4 Freeze: no glide after a drop"),
+	TEST(rule4_click_straight_after_a_flick, "4 Freeze: click straight after a flick"),
+	TEST(rule4_shaking_while_clicking, "4 Freeze: clicking with a shaking hand"),
 	TEST(rule5_hold_and_slide, "5 Drag: hold and slide"),
 	TEST(rule5_lock_takes_one_second, "5 Drag: locks at 1 s"),
 	TEST(rule5_no_lock_without_the_slide_switch, "5 Drag: needs Drag lock on"),
-	TEST(rule5_any_press_lets_go, "5 Drag: any press only lets go"),
-	TEST(rule5_puck_click_off_keeps_the_lock, "5 Drag: Puck click off keeps the lock"),
+	TEST(rule5_left_or_right_lets_go, "5 Drag: left or right only lets go"),
+	TEST(rule5_mouse_buttons_off_keeps_the_lock, "5 Drag: Mouse buttons off keeps the lock"),
 	TEST(rule5_turning_it_off_lets_go, "5 Drag: turning Drag lock off"),
 	TEST(rule6_wait, "6 Hold still: 2.0 s to 0.5 s"),
 	TEST(rule6_never_by_itself, "6 Hold still: start-up, off and turning the dial"),
 	TEST(rule6_needs_new_movement_each_time, "6 Hold still: needs new movement"),
-	TEST(rule6_movement_before_a_click_does_not_count,
-	     "6 Hold still: movement before a click"),
+	TEST(rule6_slow_movement, "6 Hold still: drift, and slow slides"),
 	TEST(rule6_leaving_the_spot_starts_again, "6 Hold still: leaving the spot"),
-	TEST(rule6_not_around_switches, "6 Hold still: switches and scrolling"),
+	TEST(rule6_shaking, "6 Hold still: with a shaking hand"),
+	TEST(rule6_not_around_presses, "6 Hold still: presses and scrolling"),
 	TEST(rule6_not_during_a_locked_drag, "6 Hold still: locked drag"),
 	TEST(rule6_not_just_before_a_press, "6 Hold still: contact closing"),
-	TEST(rule7_right_click_on_release, "7 Right-click: on release, inside S"),
-	TEST(rule8_steps, "8 Scroll: 2 mm steps, both ways"),
+	TEST(rule6_a_late_press_is_the_same_click, "6 Hold still: a late press"),
+	TEST(rule7_right_click_on_release, "7 Right-click: on release"),
+	TEST(rule7_a_slip_does_not_lose_it, "7 Right-click: a slip does not lose it"),
+	TEST(rule8_steps, "8 Scroll: 40-count steps, both ways"),
 	TEST(rule8_sideways_does_nothing, "8 Scroll: sideways"),
 	TEST(rule8_each_scroll_starts_from_zero, "8 Scroll: starts from zero"),
+	TEST(rule8_shaking_does_not_scroll, "8 Scroll: a shake does not scroll"),
 	TEST(rule8_fast_scroll_loses_nothing, "8 Scroll: very fast"),
 	TEST(rule8_freeze_after_scrolling, "8 Scroll: freeze after release"),
+	TEST(rule8_wheel, "8 Scroll: the mouse's own wheel"),
 	TEST(rule9_left_first, "9 Overlap: left first"),
-	TEST(rule9_right_first, "9 Overlap: switch 2 first"),
+	TEST(rule9_right_first, "9 Overlap: right first"),
 	TEST(rule9_tie, "9 Overlap: tie"),
-	TEST(rule9_loser_does_not_hold_up_the_pointer, "9 Overlap: loser is ignored fully"),
+	TEST(rule9_extra_contacts_do_not_hold_up_the_pointer, "9 Overlap: extra contacts"),
+	TEST(rule10_the_hand_moves_and_the_pointer_does_not, "10 Reposition: pointer stays"),
+	TEST(rule10_freezes_like_a_press, "10 Reposition: knocks and glides"),
+	TEST(rule10_works_in_a_drag, "10 Reposition: during a drag"),
+	TEST(rule10_works_in_a_scroll, "10 Reposition: during a scroll"),
+	TEST(rule10_buttons_carry_on, "10 Reposition: buttons carry on"),
+	TEST(rule10_holding_still, "10 Reposition: hold still"),
 	TEST(own_click_lasts_50_ms, "Own clicks: 50 ms with the pointer still"),
+	TEST(own_click_freezes_like_a_release, "Own clicks: freeze like a release"),
 	TEST(own_click_starts_with_the_pointer_still, "Own clicks: start still"),
 	TEST(own_click_ends_at_a_new_press, "Own clicks: end at a new press"),
 	TEST(closed_at_power_up, "Failure: switch closed at power-up"),
 	TEST(flicker_at_power_up, "Failure: contact flickers at power-up"),
-	TEST(drag_lock_on_at_power_up, "Failure: Drag lock on at power-up"),
-	TEST(puck_click_at_power_up, "Failure: Puck click at power-up"),
-	TEST(usb_loss_releases_everything, "Failure: USB loss lets go"),
-	TEST(usb_loss_with_a_switch_held, "Failure: USB loss with a switch held"),
-	TEST(usb_loss_drops_steadied_movement_and_waits, "Failure: USB loss drops movement"),
-	TEST(sensor_failure_keeps_switches_working, "Failure: sensor, switches still work"),
-	TEST(sensor_failure_retries_and_blinks, "Failure: sensor, retry and blink"),
+	TEST(slide_switches_at_power_up, "Failure: slide switches at power-up"),
+	TEST(computer_loss_releases_everything, "Failure: computer loss lets go"),
+	TEST(computer_loss_with_something_held, "Failure: computer loss while held"),
+	TEST(computer_loss_drops_steadied_movement_and_waits,
+	     "Failure: computer loss drops movement"),
+	TEST(waking_the_computer, "Failure: a press wakes the computer"),
+	TEST(no_mouse_keeps_switches_working, "Failure: no mouse, switches still work"),
+	TEST(no_mouse_lets_go_of_its_buttons, "Failure: no mouse, its buttons let go"),
+	TEST(no_mouse_blinks, "Failure: no mouse, light blinks"),
 	TEST(call_rate_does_not_change_results, "Software: 1 to 10 ms calls agree"),
 	TEST(timers_do_not_wrap, "Software: timers do not wrap"),
 	TEST(no_time_passing_is_harmless, "Software: a call with no time passing"),
