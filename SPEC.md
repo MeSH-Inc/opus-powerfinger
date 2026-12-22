@@ -81,6 +81,10 @@ Clicks made by the device itself (6 and 7) hold the button for 50 ms, and freeze
 - It measures the time for each task, missed clicks, repeated clicks, dropped items, and how far the pointer slipped during a click.
 - Saved results include every movement and press, so a real hand can be replayed through changed rules. Replaying shows what a rule does to a shake or a slip. It can't show how the person would have reacted. Use a letter for each person, never a name.
 
+**Picture**
+
+- `art/` draws the picture in [README.md](README.md) from what `core/` really does to a made-up shake. Run `make -C art` after changing a rule. Keep the words "Concept" and "Simulated shake" on it until real people have tried the real thing.
+
 Commit `e2c2e25` has firmware for the earlier puck, with a sensor driver, report queue and an emulated Pico to test in. Reuse from it what the base or puck needs.
 
 ## Hardware
