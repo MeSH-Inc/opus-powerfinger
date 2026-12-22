@@ -71,7 +71,8 @@ Clicks made by the device itself (6 and 7) hold the button for 50 ms, and freeze
 
 **Laptop test**
 
-- `laptop/` is the test for step 2. `make -C laptop` builds one web page, `build/laptop-test.html`, with the real `core/` inside it. It opens in Chrome or Edge on any computer. Nothing is installed, and nothing is sent anywhere.
+- `laptop/` is the test for step 2. `make -C laptop` builds one web page, `build/laptop-test.html`, with the real `core/` inside it. It opens in Chrome or Edge on any computer. Nothing is installed. Nothing is sent anywhere, and the page's own rules make the browser block any attempt.
+- It is online at https://mesh-inc.github.io/opus-powerfinger/, served from `docs/`. To update it, run `make -C laptop docs`, then commit and push. Do this after any change to `core/` or `laptop/`, so that people try the current rules.
 - It only works inside that page. It shows whether the rules suit someone's hand, not whether they would use it all day.
 - The page takes over the mouse, reads its movement with the computer's acceleration off, and draws its own pointer. Other browsers may not turn acceleration off, and the page says so. Three keys stand in for the switches. They can be changed to whatever a switch adapter sends.
 - The page says what PowerFinger is for and how to do each task. Steady starts at off, because its lag feels like momentum to a steady hand.

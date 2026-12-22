@@ -16,15 +16,15 @@ It is for people who can move a mouse, trackball or touchpad, but can't use it c
 
 ## Try it
 
-You need Clang, Node, and either LLVM's `wasm-ld` or Rust.
+**[Open the test page](https://mesh-inc.github.io/opus-powerfinger/)** in Chrome or Edge, on a computer with a mouse or touchpad. There is nothing to install, and nothing you do there leaves your computer. It has been tried on a Mac, but not yet on Windows or Linux.
+
+**Practise** and **Round with PowerFinger** take over your cursor. Press Esc to get it back.
+
+To build it yourself, you need Clang, Node, and either LLVM's `wasm-ld` or Rust. This makes `build/laptop-test.html`:
 
 ```sh
 make -C laptop
 ```
-
-Then open `build/laptop-test.html` in Chrome or Edge. It has been built and tried on a Mac, but not yet on Windows or Linux.
-
-**Practise** and **Round with PowerFinger** take over your cursor. Press Esc to get it back.
 
 ## What's here
 
@@ -34,5 +34,6 @@ Then open `build/laptop-test.html` in Chrome or Edge. It has been built and trie
 | [PROPOSAL.md](PROPOSAL.md) | Why it is designed this way, and what else you can buy |
 | [core/](core) | The box's behaviour, in C |
 | [laptop/](laptop) | The test page |
+| [docs/](docs) | The built copy of it that is online |
 
 [MIT licence](LICENSE)
