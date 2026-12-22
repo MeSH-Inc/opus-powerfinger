@@ -22,32 +22,33 @@ All switches are normally open.
 ## Behaviour
 
 Distances are millimetres on the desk, measured after steadying. The sensor gives 3,200 counts per inch.
-"Off" on a dial means the lowest 5% of its travel.
+"Off" on the Steady and Hold still dials means the lowest 5% of travel. The rest of the travel runs evenly from nothing to full.
+"Switches" means the puck, switch 1 and switch 2. Times start when a press or release counts (rule 3).
 
 **Still distance (S)** is used throughout. It is 1 mm with Steady off, rising evenly to 3 mm at full.
 
 1. **Move.** Pointer counts are sensor counts × gain. Gain runs from 0.1 to 1.0 as `0.1 × 10^dial`. Fractions carry over, so slow movement is never lost. No acceleration.
-2. **Steady.** Off passes movement through unchanged. At full, a 6 Hz shake is cut by at least 75%, a 0.5 Hz movement keeps at least 90% of its size, and lag is at most 120 ms. The pointer still ends up where it would have without steadying.
+2. **Steady.** Off passes movement through unchanged. At full, a 6 Hz shake is cut by at least 75%, a 0.5 Hz movement keeps at least 90% of its size, and lag is at most 120 ms. In between, lag rises evenly with the dial. Unless a switch is pressed, the pointer still ends up where it would have without steadying.
 3. **Click.** The left button is down while the puck or switch 1 is down. A press counts after 8 ms closed and a release after 20 ms open.
-4. **Freeze.** Any press freezes the pointer, so clicking can't knock it off target. It unfreezes once the puck is more than S from where it was pressed, or 300 ms after release. Movement during the freeze is thrown away.
-5. **Drag.** Hold and slide. With Drag lock on, holding for 1 s keeps the button down after release. The next press lets go and does nothing else. Turning Drag lock off also lets go.
-6. **Hold still to click.** Off disables it. Above that, the wait runs from 2.0 s down to 0.5 s. It clicks once when the puck has moved more than S since the last click and has then stayed within S of one spot for the wait time. It never clicks at start-up, while a switch is held, or during a scroll or locked drag.
+4. **Freeze.** Any press freezes the pointer, so clicking can't knock it off target. It unfreezes once the puck is more than S from where it was pressed, or 300 ms after release. Movement during the freeze is thrown away, and so is any that steadying was still holding back when the press counted or the 300 ms ran out. Movement is held back from the moment a contact closes. If the contact opens before it counts as a press, that movement is delivered.
+5. **Drag.** Hold and slide. Holding for 1 s with Drag lock on keeps the button down after release. The next press of any switch lets go and does nothing else, except freeze the pointer. Turning Drag lock off also lets go, or waits for the release if a switch is still held.
+6. **Hold still to click.** Off disables it. Above that, the wait runs from 2.0 s down to 0.5 s. It clicks once when the puck has moved more than S since the last click and has then stayed within S of one spot for the wait time. The spot is where the wait began. Moving more than S from it starts a new wait there. It never clicks at start-up, while a switch is held, or during a scroll or locked drag. After any of these, or after the dial was off, the puck must move more than S again first.
 7. **Right-click.** Pressing and releasing switch 2 without moving more than S sends a right-click on release.
-8. **Scroll.** Moving more than S while switch 2 is held scrolls instead, one step per 2 mm from that point. Sliding towards you scrolls down. The pointer stays frozen, and no right-click follows.
-9. **Overlap.** If a left press and switch 2 overlap, the first one wins. The other is ignored until both are released.
+8. **Scroll.** Moving more than S while switch 2 is held scrolls instead, one step per 2 mm from that point. Sliding towards you scrolls down, and sideways movement does nothing. The pointer stays frozen, and no right-click follows. After release, the freeze ends as in rule 4, measured from where switch 2 was released.
+9. **Overlap.** If a left press and switch 2 overlap, the first one wins, or left if they tie. The other is ignored until both are released. The winner can be pressed again meanwhile.
 
-Clicks made by the device itself (6 and 7) hold the button for 50 ms.
+Clicks made by the device itself (6 and 7) hold the button for 50 ms. The pointer stays still during that time. A new press ends such a click early.
 
 **When things go wrong:**
 
-- A switch that is closed at power-up is ignored until it opens.
-- If USB disconnects or sleeps, release every button and clear any lock.
-- If the sensor fails, switches keep working. Retry the sensor every second.
+- A switch that is closed at power-up is treated as open until it opens. The Drag lock slide switch works from the start.
+- If USB disconnects or sleeps, release every button, clear any lock and throw movement away. When it comes back, start as at power-up.
+- If the sensor fails, switches keep working, but hold still to click does not until the puck has moved again. Retry the sensor every second. The light blinks once a second, even during a locked drag.
 
 ## Software
 
-- `core/` holds all the behaviour above, in C11. It uses no heap, no hardware or Zephyr headers, and no clock of its own. Each call takes sensor counts, switch states, dial positions, elapsed time, and whether the sensor and USB are working. It returns pointer movement, scroll steps, buttons and the light state.
-- It may be called every 1 to 10 ms. Changing the interval may shift results by at most one interval of movement or time.
+- `core/` holds all the behaviour above, in C11. It uses no heap, no hardware or Zephyr headers, and no clock of its own. Each call takes sensor counts, switch states, dial positions, elapsed time, and whether the sensor and USB are working. It returns pointer movement, scroll steps, buttons, the light state and when to retry the sensor.
+- It may be called every 1 to 10 ms. Calling it less often can make each timed rule run up to one interval later, and a switch change can be noticed one interval later still. Movement can differ by what the puck travels in that time. A press never counts on a single reading.
 - `firmware/` connects `core/` to the hardware, using Zephyr and the PMW3610 driver built into it. Nothing about behaviour lives here.
 - USB: standard mouse with two buttons, a wheel, 16-bit X and Y, and a 1 ms report interval. With Steady off, movement reaches USB within 20 ms.
 
@@ -82,7 +83,7 @@ If it fails, use a Seeed XIAO nRF52840.
 
 Finish each step before starting the next. Make no circuit board or CAD for a later step.
 
-1. **Core.** `core/` and its tests run on a computer. Every numbered behaviour and failure rule has a test, including the limits. Tests pass with address and undefined-behaviour checks on.
+1. **Core.** Done. `core/` and its tests run on a computer. Every numbered behaviour and failure rule has a test, including the limits. Tests pass with address and undefined-behaviour checks on.
 2. **Test unit.** One real unit moves, clicks, drags and scrolls on a computer. Record measured height, weight, press force, cable pull and delay here.
 3. **Five people.** Each compares it with what they use now, and with an ordinary mouse plus a separate switch. Stop if fewer than three would keep it.
 4. **Our own boards.** Get a sensor quote and a patent check first.
