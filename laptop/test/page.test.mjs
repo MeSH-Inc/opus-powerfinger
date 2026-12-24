@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: MIT
 // Uses the finished page in a real browser, with its own empty profile. It is
-// skipped if Chrome isn't there. Set CHROME to use another copy.
+// skipped if there is no browser to use. Set CHROME to use another copy.
+//
+// On a Mac that is Playwright's Chrome for Testing, never the Google Chrome in
+// Applications: macOS sends the person's link and Dock clicks to a hidden copy of
+// it, so their own Chrome looks frozen. To get one: npx playwright install chromium
 //
 // When a page takes the mouse, Chrome moves, freezes and hides the computer's
 // real cursor, even if its own window is hidden. So these tests use a stand-in
@@ -9,19 +13,21 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { setTimeout as wait } from "node:timers/promises";
 import { loadCore, replay } from "../device.js";
 
-const CHROME = process.env.CHROME ?? [
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  "/usr/bin/google-chrome",
-].find(existsSync);
+const PLAYWRIGHT = join(homedir(), "Library/Caches/ms-playwright");
+const forTesting = (existsSync(PLAYWRIGHT) ? readdirSync(PLAYWRIGHT) : [])
+  .filter((name) => /^chromium-\d+$/.test(name))
+  .sort((a, b) => b.slice(9) - a.slice(9))
+  .map((name) => join(PLAYWRIGHT, name, "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing"));
+const CHROME = process.env.CHROME ?? [...forTesting, "/usr/bin/google-chrome"].find(existsSync);
 // Set PAGE to test the copy that is online.
 const PAGE = process.env.PAGE ?? new URL("../../build/laptop-test.html", import.meta.url).href;
-const skip = CHROME ? false : "Chrome isn't installed";
+const skip = CHROME ? false : "Chrome for Testing isn't installed";
 const REAL = process.env.REAL_MOUSE === "1";
 const limits = { skip: skip || (REAL && "only the real mouse was asked for"), timeout: 45000 };
 const realLimits = { skip: skip || (!REAL && "takes the real cursor, so ask for it with make real-mouse"), timeout: 10000 };
