@@ -1903,6 +1903,40 @@ static void no_mouse_lets_go_of_its_buttons(void)
 	CHECK(r.out.left);
 }
 
+static void a_dead_wireless_mouse(void)
+{
+	/* Its receiver stays plugged in and never says that the button opened. */
+	for (int lock = 0; lock <= 1; lock++) {
+		rig r = new_rig();
+
+		r.in.drag_lock = lock;
+		run(&r, 100);
+		close_switch(&r, &r.in.mouse_left);
+		run(&r, 5000);
+		tap(&r, &r.in.switch1);
+		tap(&r, &r.in.switch2);
+		CHECK(r.out.left && r.left_clicks == 1 && r.right_clicks == 0);
+
+		/* This lets go, or leaves a locked drag for the next press to end. */
+		r.in.mouse_buttons = false;
+		run(&r, 21);
+		CHECK(r.out.left == lock && r.out.light == lock);
+		if (lock) {
+			tap(&r, &r.in.switch1);
+			CHECK(!r.out.left && !r.out.light && r.left_clicks == 1);
+		}
+
+		/* The switches work again, with the mouse still stuck. */
+		close_switch(&r, &r.in.switch1);
+		CHECK(r.out.left && r.left_clicks == 2);
+		open_switch(&r, &r.in.switch1);
+		CHECK(!r.out.left);
+		tap(&r, &r.in.switch2);
+		run(&r, 100);
+		CHECK(r.right_clicks == 1);
+	}
+}
+
 static void no_mouse_blinks(void)
 {
 	rig r = locked_rig();
@@ -2353,6 +2387,7 @@ static const struct {
 	TEST(waking_the_computer, "Failure: a press wakes the computer"),
 	TEST(no_mouse_keeps_switches_working, "Failure: no mouse, switches still work"),
 	TEST(no_mouse_lets_go_of_its_buttons, "Failure: no mouse, its buttons let go"),
+	TEST(a_dead_wireless_mouse, "Failure: a wireless mouse dies mid-press"),
 	TEST(no_mouse_blinks, "Failure: no mouse, light blinks"),
 	TEST(call_rate_does_not_change_results, "Software: 1 to 10 ms calls agree"),
 	TEST(timers_do_not_wrap, "Software: timers do not wrap"),

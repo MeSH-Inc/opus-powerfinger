@@ -9,7 +9,8 @@ This is the only document to build from. If something is missing or contradictor
 
 ## Controls
 
-"Mouse" means whatever pointing device is plugged into the base. Anything that works as an ordinary USB mouse will do, including one with a USB receiver. Bluetooth-only devices won't.
+"Mouse" means whatever pointing device is plugged into the base. Anything that works as an ordinary USB mouse will do, including one with a USB receiver. Bluetooth-only devices won't, and nor will pen tablets and touch panels that send a position instead of a movement.
+A keyboard that shares the mouse's receiver does nothing, because the computer sees only a mouse. Plug keyboards straight into the computer.
 
 | Control | Where | What it does |
 | --- | --- | --- |
@@ -22,7 +23,9 @@ This is the only document to build from. If something is missing or contradictor
 | Drag lock | Slide switch | Lets a person drag without holding a switch |
 | Light | On the base | On while a drag is locked. Blinks when no mouse is found |
 
-All switches are normally open.
+All switches are normally open and unpowered.
+
+**Never use the switch a person relies on to call for help, to speak, or to control a chair, door or bed.** Before anyone tries PowerFinger, they show that they can call for help without it or the computer, and show it again with it in place.
 
 ## Behaviour
 
@@ -49,14 +52,19 @@ Clicks made by the device itself (6 and 7) hold the button for 50 ms, and freeze
 
 - A switch or mouse button that is closed at power-up is treated as open until it opens. The slide switches work from the start.
 - If the computer disconnects or sleeps, release every button, clear any lock, throw movement away and turn the light off. When it comes back, start as at power-up.
-- Pressing a switch or an enabled mouse button wakes a sleeping computer, and does nothing else.
-- If the mouse is unplugged or fails, let go of its buttons at once. The switches keep working, but hold still to click does not until the pointer has moved again. The light blinks once a second, even during a locked drag. When a mouse comes back, a button already held on it must open once first.
+- Pressing a switch or an enabled mouse button asks a sleeping computer to wake, and does nothing else. The computer decides. Linux lets only keyboards wake it, until someone turns that on for the base.
+- If the mouse is unplugged or stops answering, let go of its buttons at once. The switches keep working, but hold still to click does not until the pointer has moved again. The light blinks once a second, even during a locked drag. When a mouse comes back, a button already held on it must open once first.
+- If a wireless mouse dies with a button down, its receiver stays plugged in and the base can't tell. The button stays down, and the click switches do nothing. Turning Mouse buttons off lets go. If Drag lock was on for a second of that, the drag is locked instead, and the next press lets go.
 - If the program stops for half a second, it restarts, so a button can't stay down.
 - If a dial's signal wire comes loose, it reads as the lowest setting. A switch with a loose wire reads as open.
 
-**Known limits.** These come from simulated hands, so they are estimates.
+**Known limits.** These come from simulated hands, so they are estimates. Sizes in millimetres are for a mouse with 1000 counts per inch and Speed in the middle.
 
 - After a click, a shaking hand can leave the pointer off by up to about twice the wobble the person can already see. Steady cuts a slow shake much less than a fast one: at full, 20% of a 6 Hz shake gets through, but about half of a 3 Hz shake.
+- The freeze catches a small slip better with Steady up. With Steady off it catches a slip of 0.5 mm, but not 1 mm. At half it catches 2 mm. So someone who slips but doesn't shake gets little help, unless they accept the lag that Steady adds.
+- A joystick that acts as a mouse keeps sending movement while it is pushed over, so the freeze ends by itself. At 289 counts a second, a 300 ms press drags the pointer 63 counts. Let the stick spring back before pressing.
+- A slow double-click can land in two places. The pointer is held for 300 ms after a release, which suits a computer's usual double-click speed. At half Steady with a slight shake, two clicks with a 350 ms gap landed together every time, and with a 500 ms gap almost never.
+- At full Steady, two clicks with a gap under 150 ms count as one.
 - Letting go of a drag drops the item where the pointer is, not where steadying would have taken it.
 - A hold-still wait near 0.5 s often clicks too early for someone who pauses between corrections. Start near 2 s.
 
@@ -78,7 +86,7 @@ Clicks made by the device itself (6 and 7) hold the button for 50 ms, and freeze
 - The page says what PowerFinger is for and how to do each task. Steady starts at off, because its lag feels like momentum to a steady hand.
 - The mouse's wheel skips `core/` here, because the browser has already turned it into pixels. Waiting for whole steps made small turns look dead.
 - A steady hand should do better with its own mouse. A pretend shake lets someone with a steady hand feel what Steady does. It is made up, so results that used it are marked and don't count as evidence.
-- A round has 20 tasks: 10 clicks, 3 right-clicks, 4 drags and 3 scrolls. The same tasks can be done with the computer's normal pointer. That is how to compare a plain mouse, SteadyMouse or an AMAneo box.
+- A round has 20 tasks: 10 clicks, 3 right-clicks, 4 drags and 3 scrolls. It has no double-clicks yet. The same tasks can be done with the computer's normal pointer. That is how to compare a plain mouse, SteadyMouse or an AMAneo box.
 - It measures the time for each task, missed clicks, repeated clicks, dropped items, and how far the pointer slipped during a click.
 - Saved results include every movement and press, so a real hand can be replayed through changed rules. Replaying shows what a rule does to a shake or a slip. It can't show how the person would have reacted. Use a letter for each person, never a name.
 
@@ -94,7 +102,7 @@ Commit `e2c2e25` has firmware for the earlier puck, with a sensor driver, report
 
 | Item | Requirement |
 | --- | --- |
-| Controller | RP2040 with a USB socket for the mouse. The Adafruit 5723 board has one, at $17.50, but was out of stock at Adafruit on 2026-12-22. A Raspberry Pi Pico with a separate socket is the fallback |
+| Controller | RP2040 with a USB socket for the mouse. The Adafruit 5723 board has one, at $17.50, but was out of stock at Adafruit on 2026-12-22. A Raspberry Pi Pico with a separate socket is the fallback. Some mice may not work with either: HID Remapper, a similar project, says some devices only work with its two-Pico version |
 | Jacks | Three, 3.5 mm. Each needs a series resistor and static protection before anyone takes a unit home |
 | Dials and slide switches | Can be worked by the edge of a hand, without pinching or twisting. If a part can't, say that a helper sets it |
 | Asleep | Draws no more than USB allows, 2.5 mA, and can still notice a switch |
@@ -111,10 +119,20 @@ Commit `e2c2e25` has firmware for the earlier puck, with a sensor driver, report
 Finish each step before starting the next. Make no circuit board or CAD for a later step.
 
 1. **Core.** Done. `core/` and its tests run on a computer. Every numbered behaviour and failure rule has a test, including the limits. Tests pass with address and undefined-behaviour checks on.
-2. **Laptop test.** The page is built and tested, and the owner has tried it once. That showed the scroll task was unclear, and it was fixed. It hasn't been tried by anyone it is meant for. Two or three people try it with their own mouse, and with a borrowed touchpad and trackball. Compare it with SteadyMouse on Windows, and with an AMAneo box if one can be borrowed. Stop if one of those already does the job. Otherwise this step is done when we know which rules and numbers to change, and have changed them.
-3. **Base.** One real unit works with at least three different mice on a real computer. Record its measured delay and sleep current here.
-4. **Longer trial.** At least five people each compare the base with their best alternative, over several sessions. Then lend it for two weeks and record how much it is used. Judge each person separately. Go on if some people clearly do better with it and keep using it.
-5. **Puck.** Only if step 4 finds people who need the base but have no mouse, trackball or touchpad they can move.
+2. **Laptop test.** The page is built and tested, and the owner has tried it once. That showed the scroll task was unclear, and it was fixed. It hasn't been tried by anyone it is meant for. Two or three people try it with their own mouse, and with a borrowed touchpad and trackball. Compare it with the computer's own free settings, a second mouse used only as the button, SteadyMouse on Windows, and an AMAneo box if one can be borrowed. Stop if one of those already does the job. Otherwise this step is done when we know which rules and numbers to change, and have changed them.
+   - **One round can't show that clicks improved.** If someone slips on 1 click in 10, a device that does nothing seems to halve that 43% of the time over 10 clicks. Over 50 clicks on each of two days, that falls to 4%. Compare that way, with rests, and change which one goes first. These chances come from a simple simulation.
+   - **Is S right?** It is 20 counts. A published pen study used 60, and an old patent 35. Hold still, scrolling and the start of a drag share S, so the freeze may need its own distance. Replay the saved results to choose.
+   - **Is 300 ms of freeze after a release right?** 500 ms would suit slower double-clicks. Add a double-click task first.
+   - **Do joysticks need their own rule?** Try a borrowed one.
+3. **Base.** One real unit works with at least three different mice on a real computer, one of them wireless. Record its measured delay and sleep current here. Nobody uses it until it passes this test on their type of computer:
+   - **Can a button get stuck?** Get a button down, check that the computer says it is down, cause the fault, wait 2 seconds and check again. If it wasn't down first, that try doesn't count. Do each 20 times, and the sleep and restart ones 50 times.
+   - **With the mouse's button held:** unplug the mouse, and break one of its data wires. It must let go within 100 ms of the unplug and 200 ms of the break. Both are targets, not measurements. Take out a wireless mouse's battery, and carry it out of range. If it doesn't let go, turning Mouse buttons off must clear it every time.
+   - **With switch 1 held:** pull out its plug.
+   - **With a drag locked:** put the computer to sleep, restart it, stop the base's program, and unplug the base. After unplugging it, use another mouse to check that nothing is still being dragged. A drag is meant to stay locked when only the mouse is unplugged.
+   - **With nothing held:** plug and unplug each mouse 20 times. The base must not restart, and the switches must keep working.
+   - On Linux, `evtest --query` says whether a button is down. Linux lets go of buttons itself when it sleeps, so move the mouse after waking before checking. If the computer cuts power to the base as it sleeps or restarts, that try proves nothing.
+4. **Longer trial.** At least five people each compare the base with their best alternative, over several sessions. Then lend it for two weeks and record how much it is used. Judge each person separately. Check that they notice when a drag is locked, because they look at the screen and not at the base. If they miss the light, add a tone. Go on if some people clearly do better with it and keep using it.
+5. **Puck.** Only if step 4 finds people who need the base but have no mouse, trackball or touchpad they can move. Before a puck, try an ordinary small mouse beside an open, padded holder that carries the forearm. That may be enough for someone who can slide their arm but can't grip. Numb skin under load is the main danger, so a clinician agrees first.
 6. **Our own boards.** Get a patent check first.
 
 ## Licences
