@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MIT
 // The page: reads the mouse and keys, draws the tasks, and saves the results.
 import { Device, loadCore } from "./device.js";
-import { ROUND, ROWS, Round, summarise } from "./tasks.js";
+import { ROUND, ROWS, Round, TASKS, summarise } from "./tasks.js";
 
 const byId = (id) => document.getElementById(id);
 const arena = byId("arena");
@@ -335,6 +335,14 @@ function shape(task, where) {
   const look = `fill="${task.pressed ? ORANGE : BLUE}"`;
 
   if (task.kind === "click") return `<circle cx="${task.x}" cy="${task.y}" r="${half}" ${look}/>`;
+  if (task.kind === "double") {
+    const [left, top, right, bottom] = [task.x - half, task.y - half, task.x + half, task.y + half];
+    // Marked once it has been clicked, as a computer does.
+    const mark = `<rect x="${left - 10}" y="${top - 10}" width="${task.size + 20}" height="${task.size + 20}" rx="8" fill="#d9e8f3"/>`;
+
+    return `${task.first ? mark : ""}<path d="M${left} ${top + 6} q0 -6 6 -6 h18 l8 10 H${right - 6} q6 0 6 6 V${bottom - 6}
+              q0 6 -6 6 H${left + 6} q-6 0 -6 -6 Z" ${look}/>`;
+  }
   if (task.kind === "right") {
     return `<rect x="${task.x - half}" y="${task.y - half}" width="${task.size}" height="${task.size}" rx="4" ${look}/>`;
   }
@@ -365,28 +373,38 @@ function arrow(x, y, way) {
   return `<path d="M${x - 24} ${y - 14 * way} H${x + 24} L${x} ${y + 18 * way} Z" fill="${ORANGE}" stroke="#fff" stroke-width="3"/>`;
 }
 
+// Why a double-click didn't count. With Steady up, two quick clicks can reach
+// the computer as one, so "faster" could be the wrong advice.
+const WHY = {
+  moved: "The pointer moved between the clicks.",
+  late: "Only one click came through in time. Try a different speed.",
+};
+
 // How to do the task in hand, for the way that is in use.
 function how() {
   const { round, device } = run;
   const [one, two] = [keyName("switch1"), keyName("switch2")];
+  const why = WHY[round.task.why];
   const kind = round.task.kind === "scroll" && round.row === "here" ? "click" : round.task.kind;
 
   if (!device) {
     return kind === "scroll" ? "Use the wheel, or two fingers on a touchpad. Keep the pointer over the list." :
-      "Do it the way you usually would.";
+      why ?? "Do it the way you usually would.";
   }
   const away = round.task.list && round.row === "above" ? "away from you" : "towards you";
   const mouse = {
     click: "Click the mouse, or press",
+    double: "Click the mouse twice, or press",
     right: "Right-click the mouse, or press",
     drag: "Hold the mouse button or",
     scroll: "Use the wheel or two fingers. Or hold",
   };
-  const alone = { click: "Press", right: "Press", drag: "Hold", scroll: "Hold" };
+  const alone = { click: "Press", double: "Press", right: "Press", drag: "Hold", scroll: "Hold" };
   const start = (byId("mouseButtons").checked ? mouse : alone)[kind];
 
   return {
     click: `${start} ${one}.`,
+    double: `${why ? `${why} ` : ""}${start} ${one} twice.`,
     right: `${start} ${two} and let go.`,
     drag: `${start} ${one}, move the mouse, then let go.`,
     scroll: `${start} ${two} and slide the mouse ${away}.`,
@@ -406,7 +424,7 @@ function draw() {
 
 function showResults() {
   const seconds = (ms) => (ms === null ? "–" : `${(ms / 1000).toFixed(1)} s`);
-  const names = { click: "Click", right: "Right-click", drag: "Drag", scroll: "Scroll" };
+  const names = { click: "Click", double: "Double-click", right: "Right-click", drag: "Drag", scroll: "Scroll" };
   const clean = (text) => text.replace(/[&<>"]/g, (mark) => `&#${mark.charCodeAt(0)};`);
 
   byId("results").hidden = false;
@@ -426,7 +444,7 @@ function showResults() {
 
       return `<tr><td>${clean(one.person)}</td><td>${way}</td>
         ${ROUND.map((kind) => `<td>${seconds(sum.times[kind])}</td>`).join("")}
-        <td>${sum.misses}</td><td>${sum.repeats}</td><td>${sum.drops}</td><td>${sum.slip} px</td><td>${sum.done} of 20</td></tr>`;
+        <td>${sum.misses}</td><td>${sum.repeats}</td><td>${sum.drops}</td><td>${sum.slip} px</td><td>${sum.done} of ${TASKS}</td></tr>`;
     }).join("")}</table>
     <p class="soft">Lower is better, except for Done. Times are the middle one of each kind. Slip is the furthest the
       pointer moved between pressing and letting go of a click.</p>
@@ -436,7 +454,7 @@ function showResults() {
 /* ---- Saving ---- */
 
 byId("save").addEventListener("click", () => {
-  const file = { version: 1, notes: byId("notes").value, runs };
+  const file = { version: 2, notes: byId("notes").value, runs };
   const link = document.createElement("a");
 
   link.href = URL.createObjectURL(new Blob([JSON.stringify(file)], { type: "application/json" }));

@@ -2,19 +2,25 @@
 // The tasks a person does, and how they are scored. It knows nothing about the
 // page, or about which kind of pointer is in use.
 
-export const ROUND = ["click", "right", "drag", "scroll"];
+export const ROUND = ["click", "double", "right", "drag", "scroll"];
 const TARGETS = {
   click: [64, 32, 64, 32, 64, 32, 64, 32, 64, 32],
+  double: [64, 64, 64],
   right: [48, 48, 48],
   drag: [64, 64, 64, 64],
   scroll: [48, 48, 48],
 };
+export const TASKS = Object.values(TARGETS).flat().length;
 
 // How far each target is from the last, as a share of the shorter side.
 const DISTANCES = [0.3, 0.6, 0.45, 0.75];
 const EDGE = 60; // keeps targets away from the edges
 const DROP_LIMIT = 16; // how far off a dropped box may be, each way
 const REPEAT_MS = 500; // a second click this soon was probably not meant
+// How close two presses must be to make a double-click. Computers usually allow
+// 400 or 500 ms, but people who need longer can change that.
+const DOUBLE_MS = 900;
+const DOUBLE_PIXELS = 5; // each way
 export const ROWS = 40;
 
 // The same seed always gives the same places.
@@ -71,8 +77,11 @@ export class Round {
       size,
       started: ms,
       pressed: null, // where the button went down on the target
+      first: null, // the press that the next may make a double-click with
+      why: null, // what stopped the last double-click: "moved" or "late"
       score: { kind, size, misses: 0, repeats: 0, drops: 0, slip: 0 },
     };
+    if (kind === "double") this.task.score.apart = 0;
     if (kind === "scroll") {
       this.placeList();
       return;
@@ -135,6 +144,7 @@ export class Round {
   get say() {
     switch (this.task.kind) {
       case "click": return "Click the circle";
+      case "double": return "Double-click the folder";
       case "right": return "Right-click the square";
       case "drag": return "Drag the box into the outline";
     }
@@ -187,12 +197,36 @@ export class Round {
         task.pressed.x -= task.x;
         task.pressed.y -= task.y;
       }
+      if (task.kind === "double") task.pressed.second = this.completesDouble(event);
     } else if (this.hit && event.ms - this.hit.ms < REPEAT_MS &&
                distance(event, this.hit) <= this.hit.reach) {
       this.hit.result.repeats += 1;
     } else {
       task.score.misses += 1;
+      task.first = null;
     }
+  }
+
+  // Decides as a computer would. If it doesn't count, this press may still make a
+  // double-click with the next one. Two presses that fail are one miss.
+  completesDouble(event) {
+    const { first, score } = this.task;
+    const gap = first ? event.ms - first.ms : Infinity;
+    const apart = first ? Math.max(Math.abs(event.x - first.x), Math.abs(event.y - first.y)) : 0;
+    const inTime = gap <= DOUBLE_MS;
+
+    if (inTime) score.apart = Math.max(score.apart, Math.round(apart));
+    if (inTime && apart <= DOUBLE_PIXELS) {
+      score.gap = Math.round(gap);
+      return true;
+    }
+    const failed = !!first && !first.failed;
+    if (failed) {
+      score.misses += 1;
+      this.task.why = inTime ? "moved" : "late";
+    }
+    this.task.first = { x: event.x, y: event.y, ms: event.ms, failed };
+    return false;
   }
 
   release(event) {
@@ -210,11 +244,14 @@ export class Round {
     }
 
     const slip = distance(event, pressed);
-    if (this.onTarget(event)) this.finish(event, slip);
-    else {
+    if (!this.onTarget(event)) {
       task.score.misses += 1;
-      task.score.slip = Math.max(task.score.slip, Math.round(slip));
+      task.first = null;
+    } else if (task.kind !== "double" || pressed.second) {
+      this.finish(event, slip);
+      return;
     }
+    task.score.slip = Math.max(task.score.slip, Math.round(slip));
   }
 
   finish(event, slip) {

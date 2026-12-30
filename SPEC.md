@@ -65,6 +65,7 @@ Clicks made by the device itself (6 and 7) hold the button for 50 ms, and freeze
 - A joystick that acts as a mouse keeps sending movement while it is pushed over, so the freeze ends by itself. At 289 counts a second, a 300 ms press drags the pointer 63 counts. Let the stick spring back before pressing.
 - A slow double-click can land in two places. The pointer is held for 300 ms after a release, which suits a computer's usual double-click speed. At half Steady with a slight shake, two clicks with a 350 ms gap landed together every time, and with a 500 ms gap almost never.
 - At full Steady, two clicks with a gap under 150 ms count as one.
+- Hold still to click can't really double-click, because the pointer has to move away between clicks. Use a switch or a mouse button.
 - Letting go of a drag drops the item where the pointer is, not where steadying would have taken it.
 - A hold-still wait near 0.5 s often clicks too early for someone who pauses between corrections. Start near 2 s.
 
@@ -86,8 +87,9 @@ Clicks made by the device itself (6 and 7) hold the button for 50 ms, and freeze
 - The page says what PowerFinger is for and how to do each task. Steady starts at off, because its lag feels like momentum to a steady hand.
 - The mouse's wheel skips `core/` here, because the browser has already turned it into pixels. Waiting for whole steps made small turns look dead.
 - A steady hand should do better with its own mouse. A pretend shake lets someone with a steady hand feel what Steady does. It is made up, so results that used it are marked and don't count as evidence.
-- A round has 20 tasks: 10 clicks, 3 right-clicks, 4 drags and 3 scrolls. It has no double-clicks yet. The same tasks can be done with the computer's normal pointer. That is how to compare a plain mouse, SteadyMouse or an AMAneo box.
-- It measures the time for each task, missed clicks, repeated clicks, dropped items, and how far the pointer slipped during a click.
+- A round has 23 tasks: 10 clicks, 3 double-clicks, 3 right-clicks, 4 drags and 3 scrolls. The same tasks can be done with the computer's normal pointer. That is how to compare a plain mouse, SteadyMouse or an AMAneo box.
+- A double-click counts if the second press comes within 900 ms of the first, and within 5 pixels of it each way. Many Linux programs allow 5 pixels. Computers usually allow 400 or 500 ms, but people who need longer can change that. If it doesn't count, the page says why.
+- It measures the time for each task, missed clicks, repeated clicks, dropped items, and how far the pointer slipped during a click. Saved results also have the time between the two presses of a double-click, and how far apart they landed.
 - Saved results include every movement and press, so a real hand can be replayed through changed rules. Replaying shows what a rule does to a shake or a slip. It can't show how the person would have reacted. Use a letter for each person, never a name.
 
 **Picture**
@@ -122,7 +124,7 @@ Finish each step before starting the next. Make no circuit board or CAD for a la
 2. **Laptop test.** The page is built and tested, and the owner has tried it once. That showed the scroll task was unclear, and it was fixed. It hasn't been tried by anyone it is meant for. Two or three people try it with their own mouse, and with a borrowed touchpad and trackball. Compare it with the computer's own free settings, a second mouse used only as the button, SteadyMouse on Windows, and an AMAneo box if one can be borrowed. Stop if one of those already does the job. Otherwise this step is done when we know which rules and numbers to change, and have changed them.
    - **One round can't show that clicks improved.** If someone slips on 1 click in 10, a device that does nothing seems to halve that 43% of the time over 10 clicks. Over 50 clicks on each of two days, that falls to 4%. Compare that way, with rests, and change which one goes first. These chances come from a simple simulation.
    - **Is S right?** It is 20 counts. A published pen study used 60, and an old patent 35. Hold still, scrolling and the start of a drag share S, so the freeze may need its own distance. Replay the saved results to choose.
-   - **Is 300 ms of freeze after a release right?** 500 ms would suit slower double-clicks. Add a double-click task first.
+   - **Is 300 ms of freeze after a release right?** 500 ms would suit slower double-clicks. The saved double-clicks show how long people take, and whether the pointer moved in between.
    - **Do joysticks need their own rule?** Try a borrowed one.
 3. **Base.** One real unit works with at least three different mice on a real computer, one of them wireless. Record its measured delay and sleep current here. Nobody uses it until it passes this test on their type of computer:
    - **Can a button get stuck?** Get a button down, check that the computer says it is down, cause the fault, wait 2 seconds and check again. If it wasn't down first, that try doesn't count. Do each 20 times, and the sleep and restart ones 50 times.

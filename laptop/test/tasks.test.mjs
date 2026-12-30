@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { Device, loadCore } from "../device.js";
-import { ROWS, Round, summarise } from "../tasks.js";
+import { ROWS, Round, TASKS, summarise } from "../tasks.js";
 
 const ROOM = { width: 1100, height: 700 };
 const core = await loadCore(readFileSync(new URL("../../build/laptop/core.wasm", import.meta.url)));
@@ -38,6 +38,7 @@ class Hand {
     } else {
       if (task.list) this.do("scroll", aim(task), { pixels: (task.list.row - 3) * task.size - task.list.offset });
       this.click(aim(task), task.kind === "right" ? "right" : "left");
+      if (task.kind === "double") this.click(aim(task));
     }
   }
   reach(kind) {
@@ -45,15 +46,16 @@ class Hand {
   }
 }
 
-test("a perfect round has 20 tasks and no mistakes", () => {
+test("a perfect round has 23 tasks and no mistakes", () => {
   const round = new Round({ ...ROOM, seed: 4 });
   const hand = new Hand(round);
 
-  for (let i = 0; i < 20; i++) hand.finish();
+  assert.equal(TASKS, 23);
+  for (let i = 0; i < 23; i++) hand.finish();
   assert.ok(round.done);
   const { times, ...rest } = summarise(round.results);
-  assert.deepEqual(rest, { misses: 0, repeats: 0, drops: 0, slip: 0, skipped: 0, done: 20 });
-  assert.deepEqual(times, { click: 200, right: 200, drag: 300, scroll: 300 });
+  assert.deepEqual(rest, { misses: 0, repeats: 0, drops: 0, slip: 0, skipped: 0, done: 23 });
+  assert.deepEqual(times, { click: 200, double: 400, right: 200, drag: 300, scroll: 300 });
 });
 
 test("everything fits and starts out of reach, in any window", () => {
@@ -129,6 +131,62 @@ test("a second click straight after is a repeat, and a later one is a miss", () 
   assert.equal(round.task.score.misses, 1);
 });
 
+// Does two clicks, this long from press to press and this far apart.
+function twice(hand, gap, apart, at = aim(hand.round.task)) {
+  hand.do("down", at, { button: "left" });
+  hand.do("up", at, { button: "left" }, 50);
+  hand.do("down", { x: at.x + apart, y: at.y }, { button: "left" }, gap - 50);
+  hand.do("up", { x: at.x + apart, y: at.y }, { button: "left" }, 50);
+}
+
+test("a double-click counts up to 900 ms and 5 pixels apart", () => {
+  for (const [gap, apart, counts] of [[100, 0, true], [900, 5, true], [901, 0, false], [100, 6, false]]) {
+    const round = new Round(ROOM);
+    const hand = new Hand(round);
+
+    hand.reach("double");
+    const { task } = round;
+    twice(hand, gap, apart);
+    assert.equal(round.results.at(-1) === task.score, counts, `${gap} ms, ${apart} px`);
+    assert.equal(task.score.misses, counts ? 0 : 1);
+    assert.equal(task.score.gap, counts ? gap : undefined);
+    assert.equal(task.score.apart, gap > 900 ? 0 : apart);
+    assert.equal(task.why, counts ? null : gap > 900 ? "late" : "moved");
+  }
+});
+
+test("two clicks that fail are one miss, and a third can still make a double-click", () => {
+  const round = new Round(ROOM);
+  const hand = new Hand(round);
+
+  hand.reach("double");
+  let { task } = round;
+  twice(hand, 200, 20);
+  hand.do("move", task, {}, 2000);
+  twice(hand, 200, 20); // a new try, not a late end to the last
+  assert.equal(task.score.misses, 2);
+  hand.click({ x: task.x + 20, y: task.y });
+  assert.deepEqual([round.results.at(-1), task.score.misses, task.score.apart], [task.score, 2, 20]);
+
+  /* Missing the folder, or sliding off it, starts again. */
+  ({ task } = round);
+  const at = aim(task);
+  hand.click(at);
+  hand.click({ x: at.x + 40, y: at.y });
+  hand.click(at);
+  hand.do("down", at, { button: "left" });
+  hand.do("up", { x: at.x + 40, y: at.y }, { button: "left" });
+  assert.deepEqual([task.score.misses, task.score.slip], [2, 40]);
+  hand.click(at);
+  assert.notEqual(round.results.at(-1), task.score);
+  hand.click(at);
+  assert.equal(round.results.at(-1), task.score);
+
+  /* A click too many belongs to the double-click before it. */
+  hand.click(at);
+  assert.deepEqual([task.score.repeats, round.task.score.misses], [1, 0]);
+});
+
 test("a dropped box stays where it fell and can be picked up again", () => {
   const round = new Round(ROOM);
   const hand = new Hand(round);
@@ -189,10 +247,10 @@ test("skipping moves on and is kept apart from the times", () => {
   hand.ms = 5000;
   while (!round.done) hand.finish();
   const sum = summarise(round.results);
-  assert.deepEqual([sum.skipped, sum.done, sum.times.click], [1, 19, 200]);
+  assert.deepEqual([sum.skipped, sum.done, sum.times.click], [1, 22, 200]);
 
   const none = new Round(ROOM);
-  for (let i = 1; i <= 20; i++) none.skip(i);
+  for (let i = 1; i <= 23; i++) none.skip(i);
   assert.ok(none.done);
   assert.equal(summarise(none.results).times.right, null);
 });
@@ -202,16 +260,16 @@ test("practice goes round for ever", () => {
   const hand = new Hand(round);
   const kinds = [];
 
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < 15; i++) {
     kinds.push(round.task.kind);
     hand.finish();
   }
-  assert.equal(kinds.join(" "), "click right drag scroll ".repeat(3).trim());
+  assert.equal(kinds.join(" "), "click double right drag scroll ".repeat(3).trim());
 });
 
 // A made-up person who looks where the pointer is and moves towards the task,
 // using the switches and a mouse that shakes.
-function person(settings, shake) {
+function person(settings, shake, gap = 200) {
   const round = new Round({ ...ROOM, seed: 2 });
   const device = new Device(core, settings);
   let x = 550, y = 350, held = null, calm = 0, wait = 0, down = false, dragging = false, shaken = 0;
@@ -247,7 +305,11 @@ function person(settings, shake) {
           device.input(ms, name, true);
           if (task.kind === "drag") held = name;
           else device.input(ms + 120, name, false);
-          wait = task.kind === "drag" ? 60 : 500;
+          if (task.kind === "double") {
+            device.input(ms + 120 + gap, name, true);
+            device.input(ms + 240 + gap, name, false);
+          }
+          wait = task.kind === "drag" ? 60 : task.kind === "double" ? 1500 : 500;
         }
       }
     }
@@ -273,4 +335,18 @@ test("a made-up person can finish a round through the real core", () => {
   const shaky = person({ ...settings, steady: 1 }, 40);
   assert.ok(shaky.done);
   assert.equal(summarise(shaky.results).slip, 0);
+});
+
+test("a slow double-click with a shaking hand shows when the freeze ended too soon", () => {
+  const settings = { speed: 0.5, steady: 0.5, holdStill: 0, mouseButtons: true, dragLock: false };
+  const apart = (gap) => {
+    const doubles = person(settings, 15, gap).results.filter((one) => one.kind === "double");
+
+    assert.equal(doubles.length, 3);
+    return doubles.map((one) => one.apart);
+  };
+
+  // A release counts after about 80 ms here, and the freeze lasts 300 ms more.
+  assert.deepEqual(apart(360), [0, 0, 0]);
+  assert.ok(apart(400).every((one) => one > 0));
 });

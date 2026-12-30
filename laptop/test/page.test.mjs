@@ -110,7 +110,7 @@ const look = () => ask(`(() => {
   return {
     say, count: document.getElementById("count").textContent,
     goal: say.startsWith("Drag") ? middle(all("rect")[0]) : null,
-    at: say.startsWith("Drag") ? middle(all("rect")[1]) : list ? middle(row) : middle(all("circle")[0] ?? all("rect")[0]),
+    at: say.startsWith("Drag") ? middle(all("rect")[1]) : list ? middle(row) : middle(all("circle")[0] ?? all("path")[0] ?? all("rect")[0]),
     list: list && { top: list.top, bottom: list.bottom, first: Number(all("text")[0].textContent.slice(4)) || 1 },
     tip: { x: tip.x, y: tip.y },
   };
@@ -196,11 +196,12 @@ test("a whole round with the normal pointer", limits, async () => {
       await button("mouseReleased");
     } else {
       await click(seen.say.startsWith("Right") ? "right" : "left");
+      if (seen.say.startsWith("Double")) await click();
     }
     await finished(seen.count);
   }
   const [row] = await table();
-  assert.deepEqual(row.slice(6), ["0", "0", "0", "0 px", "20 of 20"]);
+  assert.deepEqual(row.slice(7), ["0", "0", "0", "0 px", "23 of 23"]);
   assert.equal(row[1], "Normal pointer, own mouse");
   assert.deepEqual(problems, []);
 });
@@ -251,7 +252,7 @@ test("PowerFinger does every task with switches", limits, async () => {
   };
   let tried = 0;
   for (let seen = await look(); seen.say !== "Results so far"; seen = await look()) {
-    assert.ok(tried++ < 25, `stuck at ${JSON.stringify(seen)}`);
+    assert.ok(tried++ < 28, `stuck at ${JSON.stringify(seen)}`);
     if (seen.list) {
       // Hold switch 2 and slide until the row is there.
       await reposition({ x: 600, y: seen.say.startsWith("Scroll up") ? 690 : 20 });
@@ -278,13 +279,19 @@ test("PowerFinger does every task with switches", limits, async () => {
       await key("keyUp", "Digit1");
     } else {
       await press(seen.say.startsWith("Right") ? "Digit2" : "Digit1");
+      if (seen.say.startsWith("Double")) {
+        await wait(60);
+        await press("Digit1");
+      }
     }
     await finished(seen.count);
   }
   const rows = await table();
   assert.equal(rows.length, 2);
+  // The table fits beside the settings.
+  assert.ok(await ask(`(() => { const box = document.getElementById("results"); return box.scrollWidth <= box.clientWidth; })()`));
   assert.equal(rows[1][1], "PowerFinger, Steady Off, own mouse");
-  assert.deepEqual(rows[1].slice(6), ["0", "0", "0", "0 px", "20 of 20"]);
+  assert.deepEqual(rows[1].slice(7), ["0", "0", "0", "0 px", "23 of 23"]);
   assert.equal(await ask("document.pointerLockElement"), null);
   assert.deepEqual(problems, []);
 });
@@ -344,7 +351,7 @@ test("switch 3 holds the pointer, letters turn dials, arrows don't, and Esc stop
 test("the scroll task says what to do, and answers the smallest turn of the wheel", limits, async () => {
   await choose("practice");
   await until(`document.pointerLockElement?.id === "arena"`);
-  for (let i = 0; i < 3; i++) await key("keyDown", "KeyN", "n");
+  for (let i = 0; i < 4; i++) await key("keyDown", "KeyN", "n");
   await redrawn();
   const state = () => ask(`({ say: document.getElementById("say").textContent, how: document.getElementById("how").textContent,
     top: document.querySelector("#scene svg rect").getAttribute("y"), arrow: !!document.querySelector("#scene > path") })`);
@@ -383,12 +390,12 @@ test("the scroll task says what to do, and answers the smallest turn of the whee
 
 test("skipping the last task ends the round", limits, async () => {
   await choose("normal");
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 23; i++) {
     await key("keyDown", "KeyN", "n");
     await key("keyUp", "KeyN");
   }
   await until(`document.getElementById("say").textContent === "Results so far"`);
-  assert.equal((await table())[2].at(-1), "0 of 20");
+  assert.equal((await table())[2].at(-1), "0 of 23");
   assert.deepEqual(problems, []);
 });
 
@@ -428,8 +435,37 @@ test("saved results replay to the same clicks", limits, async () => {
   const core = await loadCore(readFileSync(new URL("../../build/laptop/core.wasm", import.meta.url)));
   const events = replay(core, runs[1].input, runs[1].input.at(-1)[0] + 1000);
   const presses = (which) => events.filter((one) => one.type === "down" && one.button === which).length;
-  assert.equal(presses("left"), 17);
+  assert.equal(presses("left"), 23); // 10 clicks, 3 double-clicks, 4 drags and 3 rows
   assert.equal(presses("right"), 3);
+});
+
+test("a double-click that fails says why, and marks the folder", limits, async () => {
+  await choose("normal");
+  await key("keyDown", "KeyN", "n");
+  for (let i = 0; i < 9; i++) await key("keyDown", "KeyN", "n");
+  await redrawn();
+  const how = () => ask(`document.getElementById("how").textContent`);
+  const marked = () => ask(`!!document.querySelector("#scene > rect")`);
+  const { say, at } = await look();
+  assert.equal(say, "Double-click the folder");
+  assert.equal(await marked(), false);
+  await moveTo(at.x, at.y);
+  await click();
+  await redrawn();
+  assert.equal(await marked(), true);
+  await moveTo(at.x + 15, at.y);
+  await click();
+  await redrawn();
+  assert.equal(await how(), "The pointer moved between the clicks.");
+  await wait(950);
+  await click();
+  await wait(950);
+  await click();
+  await redrawn();
+  assert.equal(await how(), "Only one click came through in time. Try a different speed.");
+  await key("keyDown", "Escape");
+  await until(`document.getElementById("say").textContent === "Results so far"`);
+  assert.deepEqual(problems, []);
 });
 
 test("Chrome hands over the real mouse with acceleration off, and gives it back", realLimits, async () => {

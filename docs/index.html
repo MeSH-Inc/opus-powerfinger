@@ -52,7 +52,8 @@
   table { border-collapse: collapse; margin: 12px 0; }
   th, td { text-align: right; white-space: nowrap; padding: 6px 8px; border-bottom: 1px solid var(--line); }
   th:nth-child(-n+2), td:nth-child(-n+2) { text-align: left; }
-  td:nth-child(2) { white-space: normal; }
+  th, td:nth-child(2) { white-space: normal; }
+  #table th, #table td { padding: 6px 5px; }
   #guide td, #guide th { text-align: left; white-space: normal; }
   #results h2, #results p, #guide { max-width: 720px; }
   #results h2 { font-size: 18px; }
@@ -150,6 +151,7 @@
       <table id="guide">
         <tr><th>Task</th><th>With the mouse</th><th>With a switch</th></tr>
         <tr><td>Click</td><td>Left button</td><td>Press <kbd data-key="switch1"></kbd></td></tr>
+        <tr><td>Double-click</td><td>Left button twice</td><td>Press <kbd data-key="switch1"></kbd> twice</td></tr>
         <tr><td>Right-click</td><td>Right button</td><td>Press <kbd data-key="switch2"></kbd> and let go</td></tr>
         <tr><td>Drag</td><td>Hold the left button and move</td><td>Hold <kbd data-key="switch1"></kbd> and move the mouse</td></tr>
         <tr><td>Scroll</td><td>Wheel, or two fingers on a touchpad</td><td>Hold <kbd data-key="switch2"></kbd> and slide the
@@ -159,7 +161,7 @@
 
       <h2>Doing the test</h2>
       <p>Practise first. Then do one round with the normal pointer and one with PowerFinger, and compare them. Swap which
-        goes first each time. A round has 20 short tasks.</p>
+        goes first each time. A round has 23 short tasks.</p>
       <p>If someone asked you to try this, click Save results at the end and send them the file. It holds your movements,
         settings and notes, so don't post it in public.</p>
       <p>To try SteadyMouse or an AMAneo box, turn it on and do a round with the normal pointer.</p>
@@ -347,19 +349,25 @@ function replay(core, log, ms) {
 // The tasks a person does, and how they are scored. It knows nothing about the
 // page, or about which kind of pointer is in use.
 
-const ROUND = ["click", "right", "drag", "scroll"];
+const ROUND = ["click", "double", "right", "drag", "scroll"];
 const TARGETS = {
   click: [64, 32, 64, 32, 64, 32, 64, 32, 64, 32],
+  double: [64, 64, 64],
   right: [48, 48, 48],
   drag: [64, 64, 64, 64],
   scroll: [48, 48, 48],
 };
+const TASKS = Object.values(TARGETS).flat().length;
 
 // How far each target is from the last, as a share of the shorter side.
 const DISTANCES = [0.3, 0.6, 0.45, 0.75];
 const EDGE = 60; // keeps targets away from the edges
 const DROP_LIMIT = 16; // how far off a dropped box may be, each way
 const REPEAT_MS = 500; // a second click this soon was probably not meant
+// How close two presses must be to make a double-click. Computers usually allow
+// 400 or 500 ms, but people who need longer can change that.
+const DOUBLE_MS = 900;
+const DOUBLE_PIXELS = 5; // each way
 const ROWS = 40;
 
 // The same seed always gives the same places.
@@ -416,8 +424,11 @@ class Round {
       size,
       started: ms,
       pressed: null, // where the button went down on the target
+      first: null, // the press that the next may make a double-click with
+      why: null, // what stopped the last double-click: "moved" or "late"
       score: { kind, size, misses: 0, repeats: 0, drops: 0, slip: 0 },
     };
+    if (kind === "double") this.task.score.apart = 0;
     if (kind === "scroll") {
       this.placeList();
       return;
@@ -480,6 +491,7 @@ class Round {
   get say() {
     switch (this.task.kind) {
       case "click": return "Click the circle";
+      case "double": return "Double-click the folder";
       case "right": return "Right-click the square";
       case "drag": return "Drag the box into the outline";
     }
@@ -532,12 +544,36 @@ class Round {
         task.pressed.x -= task.x;
         task.pressed.y -= task.y;
       }
+      if (task.kind === "double") task.pressed.second = this.completesDouble(event);
     } else if (this.hit && event.ms - this.hit.ms < REPEAT_MS &&
                distance(event, this.hit) <= this.hit.reach) {
       this.hit.result.repeats += 1;
     } else {
       task.score.misses += 1;
+      task.first = null;
     }
+  }
+
+  // Decides as a computer would. If it doesn't count, this press may still make a
+  // double-click with the next one. Two presses that fail are one miss.
+  completesDouble(event) {
+    const { first, score } = this.task;
+    const gap = first ? event.ms - first.ms : Infinity;
+    const apart = first ? Math.max(Math.abs(event.x - first.x), Math.abs(event.y - first.y)) : 0;
+    const inTime = gap <= DOUBLE_MS;
+
+    if (inTime) score.apart = Math.max(score.apart, Math.round(apart));
+    if (inTime && apart <= DOUBLE_PIXELS) {
+      score.gap = Math.round(gap);
+      return true;
+    }
+    const failed = !!first && !first.failed;
+    if (failed) {
+      score.misses += 1;
+      this.task.why = inTime ? "moved" : "late";
+    }
+    this.task.first = { x: event.x, y: event.y, ms: event.ms, failed };
+    return false;
   }
 
   release(event) {
@@ -555,11 +591,14 @@ class Round {
     }
 
     const slip = distance(event, pressed);
-    if (this.onTarget(event)) this.finish(event, slip);
-    else {
+    if (!this.onTarget(event)) {
       task.score.misses += 1;
-      task.score.slip = Math.max(task.score.slip, Math.round(slip));
+      task.first = null;
+    } else if (task.kind !== "double" || pressed.second) {
+      this.finish(event, slip);
+      return;
     }
+    task.score.slip = Math.max(task.score.slip, Math.round(slip));
   }
 
   finish(event, slip) {
@@ -944,6 +983,14 @@ function shape(task, where) {
   const look = `fill="${task.pressed ? ORANGE : BLUE}"`;
 
   if (task.kind === "click") return `<circle cx="${task.x}" cy="${task.y}" r="${half}" ${look}/>`;
+  if (task.kind === "double") {
+    const [left, top, right, bottom] = [task.x - half, task.y - half, task.x + half, task.y + half];
+    // Marked once it has been clicked, as a computer does.
+    const mark = `<rect x="${left - 10}" y="${top - 10}" width="${task.size + 20}" height="${task.size + 20}" rx="8" fill="#d9e8f3"/>`;
+
+    return `${task.first ? mark : ""}<path d="M${left} ${top + 6} q0 -6 6 -6 h18 l8 10 H${right - 6} q6 0 6 6 V${bottom - 6}
+              q0 6 -6 6 H${left + 6} q-6 0 -6 -6 Z" ${look}/>`;
+  }
   if (task.kind === "right") {
     return `<rect x="${task.x - half}" y="${task.y - half}" width="${task.size}" height="${task.size}" rx="4" ${look}/>`;
   }
@@ -974,28 +1021,38 @@ function arrow(x, y, way) {
   return `<path d="M${x - 24} ${y - 14 * way} H${x + 24} L${x} ${y + 18 * way} Z" fill="${ORANGE}" stroke="#fff" stroke-width="3"/>`;
 }
 
+// Why a double-click didn't count. With Steady up, two quick clicks can reach
+// the computer as one, so "faster" could be the wrong advice.
+const WHY = {
+  moved: "The pointer moved between the clicks.",
+  late: "Only one click came through in time. Try a different speed.",
+};
+
 // How to do the task in hand, for the way that is in use.
 function how() {
   const { round, device } = run;
   const [one, two] = [keyName("switch1"), keyName("switch2")];
+  const why = WHY[round.task.why];
   const kind = round.task.kind === "scroll" && round.row === "here" ? "click" : round.task.kind;
 
   if (!device) {
     return kind === "scroll" ? "Use the wheel, or two fingers on a touchpad. Keep the pointer over the list." :
-      "Do it the way you usually would.";
+      why ?? "Do it the way you usually would.";
   }
   const away = round.task.list && round.row === "above" ? "away from you" : "towards you";
   const mouse = {
     click: "Click the mouse, or press",
+    double: "Click the mouse twice, or press",
     right: "Right-click the mouse, or press",
     drag: "Hold the mouse button or",
     scroll: "Use the wheel or two fingers. Or hold",
   };
-  const alone = { click: "Press", right: "Press", drag: "Hold", scroll: "Hold" };
+  const alone = { click: "Press", double: "Press", right: "Press", drag: "Hold", scroll: "Hold" };
   const start = (byId("mouseButtons").checked ? mouse : alone)[kind];
 
   return {
     click: `${start} ${one}.`,
+    double: `${why ? `${why} ` : ""}${start} ${one} twice.`,
     right: `${start} ${two} and let go.`,
     drag: `${start} ${one}, move the mouse, then let go.`,
     scroll: `${start} ${two} and slide the mouse ${away}.`,
@@ -1015,7 +1072,7 @@ function draw() {
 
 function showResults() {
   const seconds = (ms) => (ms === null ? "–" : `${(ms / 1000).toFixed(1)} s`);
-  const names = { click: "Click", right: "Right-click", drag: "Drag", scroll: "Scroll" };
+  const names = { click: "Click", double: "Double-click", right: "Right-click", drag: "Drag", scroll: "Scroll" };
   const clean = (text) => text.replace(/[&<>"]/g, (mark) => `&#${mark.charCodeAt(0)};`);
 
   byId("results").hidden = false;
@@ -1035,7 +1092,7 @@ function showResults() {
 
       return `<tr><td>${clean(one.person)}</td><td>${way}</td>
         ${ROUND.map((kind) => `<td>${seconds(sum.times[kind])}</td>`).join("")}
-        <td>${sum.misses}</td><td>${sum.repeats}</td><td>${sum.drops}</td><td>${sum.slip} px</td><td>${sum.done} of 20</td></tr>`;
+        <td>${sum.misses}</td><td>${sum.repeats}</td><td>${sum.drops}</td><td>${sum.slip} px</td><td>${sum.done} of ${TASKS}</td></tr>`;
     }).join("")}</table>
     <p class="soft">Lower is better, except for Done. Times are the middle one of each kind. Slip is the furthest the
       pointer moved between pressing and letting go of a click.</p>
@@ -1045,7 +1102,7 @@ function showResults() {
 /* ---- Saving ---- */
 
 byId("save").addEventListener("click", () => {
-  const file = { version: 1, notes: byId("notes").value, runs };
+  const file = { version: 2, notes: byId("notes").value, runs };
   const link = document.createElement("a");
 
   link.href = URL.createObjectURL(new Blob([JSON.stringify(file)], { type: "application/json" }));
