@@ -1709,6 +1709,26 @@ static void closed_at_power_up(void)
 	}
 }
 
+static void closed_at_power_up_while_asleep(void)
+{
+	for (int i = 0; i < PF_CONTACTS; i++) {
+		rig r = cold_rig();
+		bool *contacts[] = {&r.in.mouse_left, &r.in.mouse_right,
+				    &r.in.switch1, &r.in.switch2, &r.in.switch3};
+
+		r.in.computer_ok = false;
+		*contacts[i] = true;
+		run(&r, 1000);
+		CHECK(r.wakes == 0);
+
+		/* Once it opens, a fresh press wakes the computer. */
+		open_switch(&r, contacts[i]);
+		CHECK(r.wakes == 0);
+		close_switch(&r, contacts[i]);
+		CHECK(r.wakes == 1);
+	}
+}
+
 static void flicker_at_power_up(void)
 {
 	/* Open for less than 20 ms does not count as open. */
@@ -2378,6 +2398,8 @@ static const struct {
 	TEST(own_click_starts_with_the_pointer_still, "Own clicks: start still"),
 	TEST(own_click_ends_at_a_new_press, "Own clicks: end at a new press"),
 	TEST(closed_at_power_up, "Failure: switch closed at power-up"),
+	TEST(closed_at_power_up_while_asleep,
+	     "Failure: switch closed at power-up while computer asleep"),
 	TEST(flicker_at_power_up, "Failure: contact flickers at power-up"),
 	TEST(slide_switches_at_power_up, "Failure: slide switches at power-up"),
 	TEST(computer_loss_releases_everything, "Failure: computer loss lets go"),

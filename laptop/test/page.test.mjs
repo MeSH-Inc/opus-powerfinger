@@ -437,6 +437,11 @@ test("saved results replay to the same clicks", limits, async () => {
   const presses = (which) => events.filter((one) => one.type === "down" && one.button === which).length;
   assert.equal(presses("left"), 23); // 10 clicks, 3 double-clicks, 4 drags and 3 rows
   assert.equal(presses("right"), 3);
+  // Clicking Notes during the normal round must not inject an unmatched mouseup.
+  assert.equal(
+    runs[0].input.filter(([, kind]) => kind === "left up").length,
+    runs[0].input.filter(([, kind]) => kind === "left down").length,
+  );
 });
 
 test("a double-click that fails says why, and marks the folder", limits, async () => {
@@ -459,10 +464,62 @@ test("a double-click that fails says why, and marks the folder", limits, async (
   assert.equal(await how(), "The pointer moved between the clicks.");
   await wait(950);
   await click();
+  await redrawn();
+  assert.equal(await how(), "Do it the way you usually would.");
   await wait(950);
   await click();
   await redrawn();
   assert.equal(await how(), "Only one click came through in time. Try a different speed.");
+  await key("keyDown", "Escape");
+  await until(`document.getElementById("say").textContent === "Results so far"`);
+  assert.deepEqual(problems, []);
+});
+
+test("starting cancels switch remapping, modified keys are ignored, and Esc works from notes", limits, async () => {
+  // Click a switch button to enter remapping mode, then start a round without pressing a key.
+  await ask(`document.querySelectorAll("[data-switch]")[0].id = "remap"`);
+  await choose("remap");
+  assert.equal(await ask(`document.getElementById("remap").textContent`), "Press it now");
+  await choose("practice");
+  await until(`document.pointerLockElement?.id === "arena"`);
+  assert.equal(await ask(`document.getElementById("remap").textContent`), "Key: 1");
+  await ask(`document.getElementById("remap").removeAttribute("id")`);
+
+  // Ctrl+A (speed down from max), Ctrl+W (steady up from off), and Ctrl+N must not turn dials or skip tasks.
+  const speedBefore = await ask(`document.querySelector('[data-dial="speed"] output').value`);
+  const steadyBefore = await ask(`document.querySelector('[data-dial="steady"] output').value`);
+  assert.notEqual(speedBefore, "× 0.25");
+  assert.equal(steadyBefore, "Off");
+  const sayBefore = (await look()).say;
+  await send("Input.dispatchKeyEvent", { type: "keyDown", code: "KeyA", key: "a", modifiers: 2 });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", code: "KeyA", key: "a", modifiers: 2 });
+  await send("Input.dispatchKeyEvent", { type: "keyDown", code: "KeyW", key: "w", modifiers: 2 });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", code: "KeyW", key: "w", modifiers: 2 });
+  await send("Input.dispatchKeyEvent", { type: "keyDown", code: "KeyN", key: "n", modifiers: 2 });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", code: "KeyN", key: "n", modifiers: 2 });
+  await redrawn();
+  assert.equal(await ask(`document.querySelector('[data-dial="speed"] output').value`), speedBefore);
+  assert.equal(await ask(`document.querySelector('[data-dial="steady"] output').value`), steadyBefore);
+  assert.equal((await look()).say, sayBefore);
+
+  // Drag lock light exposes an accessible status label when off and when locked on.
+  await key("keyDown", "Escape");
+  await until(`document.getElementById("say").textContent === "Results so far"`);
+  await choose("dragLock");
+  await choose("practice");
+  await until(`document.pointerLockElement?.id === "arena"`);
+  assert.equal(await ask(`document.getElementById("light").getAttribute("aria-label")`), "Drag lock off");
+  await key("keyDown", "Digit1", "1");
+  await until(`document.getElementById("light").getAttribute("aria-label") === "Drag lock on"`);
+  await key("keyUp", "Digit1");
+  await key("keyDown", "Escape");
+  await until(`document.getElementById("say").textContent === "Results so far"`);
+  assert.equal(await ask(`document.getElementById("light").getAttribute("aria-label")`), "Drag lock off");
+  await choose("dragLock");
+
+  // In a normal round, focusing notes lets Esc stop cleanly without corrupting the round.
+  await choose("normal");
+  await choose("notes");
   await key("keyDown", "Escape");
   await until(`document.getElementById("say").textContent === "Results so far"`);
   assert.deepEqual(problems, []);

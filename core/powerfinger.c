@@ -388,6 +388,7 @@ void pf_init(pf_core *core)
 static void start_over(pf_core *core, const pf_input *in, const bool *closed)
 {
 	pf_core fresh = {
+		.started = true,
 		.mouse_buttons = {.down = in->mouse_buttons},
 		.drag_lock = {.down = in->drag_lock},
 		.running = in->computer_ok,
@@ -395,7 +396,7 @@ static void start_over(pf_core *core, const pf_input *in, const bool *closed)
 
 	for (int i = 0; i < PF_CONTACTS; i++) {
 		fresh.contact[i] = core->contact[i];
-		if (in->computer_ok) {
+		if (!core->started || in->computer_ok) {
 			ignore_until_open(&fresh.contact[i], closed[i]);
 		}
 	}

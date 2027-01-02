@@ -127,7 +127,7 @@
     <div id="warning" role="alert"></div>
     <div id="keys" class="soft" hidden><kbd>N</kbd> skips<br><kbd>Esc</kbd> stops</div>
     <div id="count"></div>
-    <div id="light" title="On while a drag is locked"></div>
+    <div id="light" role="status" aria-label="Drag lock off" title="On while a drag is locked"></div>
   </div>
   <div id="arena">
     <svg id="scene" aria-hidden="true"></svg>
@@ -149,7 +149,7 @@
 
       <h2>How to do each task with PowerFinger</h2>
       <table id="guide">
-        <tr><th>Task</th><th>With the mouse</th><th>With a switch</th></tr>
+        <tr><th scope="col">Task</th><th scope="col">With the mouse</th><th scope="col">With a switch</th></tr>
         <tr><td>Click</td><td>Left button</td><td>Press <kbd data-key="switch1"></kbd></td></tr>
         <tr><td>Double-click</td><td>Left button twice</td><td>Press <kbd data-key="switch1"></kbd> twice</td></tr>
         <tr><td>Right-click</td><td>Right button</td><td>Press <kbd data-key="switch2"></kbd> and let go</td></tr>
@@ -171,7 +171,7 @@
   </div>
 </main>
 
-<script type="module">const CORE = Uint8Array.from(atob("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"), (one) => one.charCodeAt(0));
+<script type="module">const CORE = Uint8Array.from(atob("AGFzbQEAAAABOAlgAn19AX1gAX0BfWAAAGAIf39/f39/f38Bf2ABfwBgBH9/f38AYAV/f399fwBgAX8Bf2ACf38AAkgGA2VudgRwb3dmAAADZW52BGV4cGYAAQNlbnYFZm1pbmYAAANlbnYFZm1heGYAAANlbnYGZXhwbTFmAAEDZW52BWZtb2RmAAADCQgCAwQFBgQHCAUDAQACBggBfwFBgIAECwcZAwZtZW1vcnkCAAVyZXNldAAGBHN0ZXAABwq2KwgOAEGAgISAABCIgICAAAuuAgEBfyOAgICAAEEgayIIJICAgIAAIAggBjsBHCAIIAU7ARogCCAEOwEYIAggAjoAECAIIAE7AQ4gCCAAOwEMIAggA0GAAXFBB3Y6AB8gCEEBOgAeIAggA0EGdkEBcToAFyAIIANBBXZBAXE6ABYgCCADQQR2QQFxOgAVIAggA0EDdkEBcToAFCAIIANBAnZBAXE6ABMgCCADQQFxOgARIAggA0EBdkEBcToAEiAIQQJqQYCAhIAAIAhBDGogB0H//wNxEImAgIAAQQAgCC4BAjYCwIGEgABBACAILgEENgLEgYSAAEEAIAgsAAY2AsiBhIAAQQAgCC0ABzYCzIGEgABBACAILQAINgLQgYSAAEEAIAgtAAk2AtSBhIAAIAhBIGokgICAgABBwIGEgAALFQACQEG8AUUNACAAQQBBvAH8CwALC/chCAJ/AX0OfwF9AX4DfQl+AX8jgICAgABBMGsiBCSAgICAAEEUIQUCQCACLwEOs0MA/39HlSIGQ83MTD1fDQAgBkPNzEy9kkMzM3M/lUMAAAJDlPwBQRRqIQULIAItAAkhByACLQAIIQggAi0AByEJIAItAAYhCiACLQAFIQsgAEIANwEAIABBCGpBADsBACABQS1qIQwCQAJAAkAgAS0ALCINIAItAAoiDkcNACAMQQA6AAAMAQsCQCAMLQAADQAgAUEANgIwIAFBAToALQwCCyABQX8gAyABKAIwaiIPIA8gA0kbIg82AjAgD0EIQRQgDhtJDQEgAUEAOwAtIAEgDjoALAsgDiENCyABQTVqIRACQAJAIAEtADQgAi0ACyIRRw0AIBBBADoAAAwBCwJAIBAtAAANACABQQA2AjggAUEBOgA1DAELIAFBfyADIAEoAjhqIg8gDyADSRsiDzYCOCAPQQhBFCARG0kNACABQQA7ADUgASAROgA0CwJAAkAgAS0ABCISIAtB/wFxRw0AQQAhDyABQQA6AAUgCyESDAELAkAgAS0ABQ0AQQAhDyABQQA2AgggAUEBOgAFDAELIAFBfyADIAEoAghqIg8gDyADSRsiEzYCCEEAIQ8gE0EIIAUgC0EBcRtJDQAgAUEAOwAFIAEgCzoABCALIRIgCyEPCwJAAkAgDUUNACACLQASDQELIAEgEiALciISOgAGIAEgEjoABEEAIQ8gASASQf8BcUEARyALc0EBcToABQsCQAJAIAEtAAwiEiAKQf8BcUYNAAJAIAEtAA0NAEEAIRMgAUEANgIQIAFBAToADQwCCyABQX8gAyABKAIQaiITIBMgA0kbIhQ2AhBBACETIBRBCCAFIApBAXEbSQ0BIAFBADsADSABIAo6AAwgCiESIAohEwwBC0EAIRMgAUEAOgANIAohEgsCQAJAAkAgDUUNACACLQASDQELIAEgEiAKciINOgAOIAEgDToADCABIA1B/wFxQQBHIApzQQFxOgANDAELIA8gE3IhDwsCQAJAIAEtABQgCUH/AXFGDQACQCABLQAVDQBBACESIAFBADYCGCABQQE6ABUMAgsgAUF/IAMgASgCGGoiDSANIANJGyINNgIYQQAhEiANQQggBSAJQQFxG0kNASABQQA7ABUgASAJOgAUIAkhEgwBC0EAIRIgAUEAOgAVCwJAAkAgAS0AHCAIQf8BcUYNAAJAIAEtAB0NAEEAIRMgAUEANgIgIAFBAToAHQwCCyABQX8gAyABKAIgaiINIA0gA0kbIg02AiBBACETIA1BCCAFIAhBAXEbSQ0BIAFBADsAHSABIAg6ABwgCCETDAELQQAhEyABQQA6AB0LAkACQCABLQAkIAdB/wFxRg0AAkAgAS0AJQ0AQQAhFCABQQA2AiggAUEBOgAlDAILIAFBfyADIAEoAihqIg0gDSADSRsiDTYCKEEAIRQgDUEIIAUgB0EBcRtJDQEgAUEAOwAlIAEgBzoAJCAHIRQMAQtBACEUIAFBADoAJQsgAi0AEyENAkACQCABLQABQQFHDQAgDUEBcSEFQQAhDSAFRQ0AQwAAAAAhFQJAIAZDzcxMPV8NACAGQ83MTL2SQzMzcz+VIRULQwAAgEEgAi8BDLNDAP9/R5UQgICAgAAhBiAEQgA3AygCQCACLQASQQFHDQAgBCAGQwAAgD6UIgYgAi4BArKUOAIsIAQgBiACLgEAspQ4AigLIAQgBCkDKDcDECAEQRhqIAFBPGogBEEQaiAVQwAAVEKUIAMQioCAgAAgBCAEKQMYIhY3AyAgBCAWNwMIIARBGGogAUHMAGogBEEIaiAVQwAAyEKUIAMQioCAgAAgBCoCHCEGIAQqAhghFSABQX8gAyABKAJwaiIKIAogA0kbIgs2AnAgAUF/IAMgASgCgAFqIgogCiADSRs2AoABIAFBfyADIAEoAnhqIgogCiADSRsiCjYCeCAWQiCIp74hFyAWp74hGAJAIApBMkkNACABQQA2AnQLIAEgASoCmAEgF5I4ApgBIAEgASoClAEgGJI4ApQBIAEgFSABKgKEAZI4AoQBIAEgBiABKgKIAZI4AogBAkACQCABLQA0DQAgAUEANgJwIAFBADoAbAwBCyABKAJoQQFHDQAgASALQecHSzoAbAtBASELAkACQCABLQAEQQFHDQAgAS0ABkEBRw0BCyABLQAUQQFHIQpBACELIAoNACABLQAWQQFzIQsLQQEhCgJAAkACQCABLQAMQQFHDQAgAS0ADkEBRw0BCyABLQAcQQFHIQ1BACEKAkAgDQ0AIAEtAB5BAXMhCgsgCyAKckEBcQ0AQQAhDSABQQA2AmRBACEKDAELIAEoAmQiDQ0AIAFBAUECIAtBAXEbIg02AmQLIAEoAmghDAJAAkAgCyAKIA1BAUYbQQFxRQ0AIAwNAUEBQQIgDUEBRiIMGyELQQAhCgJAIAEtAHxBAUcNACAMIAEoAnRFcSEKCyABQgA3AoQBIAFBADYCgAEgAUEAOgB+IAFBgAI7AXwgAUEANgKgASABQgA3AnAgASABKgJIIAEqAkCSIAEqAlggASoCUJKSOAKQASABIAEqAkQgASoCPJIgASoCVCABKgJMkpI4AowBIAEtAGwhDCABQQA6AGwgAUEEQQQgCyAMGyAKGzYCaAwBCyAMRQ0AIAFCADcChAEgAUEANgKAASABQQE6AH4gAUGAAjsBfCABIAEqAkggASoCQJIgASoCWCABKgJQkpI4ApABIAEgASoCRCABKgI8kiABKgJUIAEqAkySkjgCjAECQCAMQQJHDQAgAUICNwJ0CyABQQA2AmgLQQAhCgJAIAEtACRBAUcNACABLQAmQQFzIQoLAkAgAS0AnAEgCkEBcSILRg0AIAFCADcChAEgAUEANgKAASABQYACOwF8IAEgCkF/c0EBcToAfiABIAEqAkggASoCQJIgASoCWCABKgJQkpI4ApABIAEgASoCRCABKgI8kiABKgJUIAEqAkySkjgCjAELIAEgCzoAnAECQAJAAkAgAi8BELNDAP9/R5UiF0PNzEw9Xw0AIBdDzcxMvZJDMzNzP5UiF0MAAAAAXw0AIAItABJBAUcNACABLQB9DQAgDQ0AIAEtAGxBAXFFDQELIAFBADYCtAEgAUIANwKsASABQQA6AKgBDAELIBdDAIC7xJRDAAD6RJIhGQJAAkAgAS0AqAFBAUcNACABKgKwASEXIAEqAqwBIRgMAQsgA7OMIBmVEIGAgIAAIhggASoCsAGUIRcgGCABKgKsAZQhGAsgASAGIBeSIhc4ArABIAEgFSAYkiIVOAKsAQJAIBUgFZQgFyAXlJJDAADIQ15FDQAgAUEBOgCoASABEIuAgIAADAELIAFBfyADIAEoArQBaiIKIAogA0kbIgo2ArQBIAEtAKgBQQFHDQAgARCMgICAAA0AIBkgCrNfRQ0AIAFBARCNgICAACABQQE6AHwLAkACQAJAIAEtAH1BAUcNACABLQCcAQ0BIAEoAnQNAUMAAAAAIRcCQCABKgKMASIGIAaUIAEqApABIhUgFZSSIhhDAAAAAF5FDQAgASoChAEgBpQgFSABKgKIAZSSIBiVIRcLQwAAAABDAACAPyAXEIKAgIAAEIOAgIAAIRcCQCABKgKEASAGIBeUkyIGIAaUIAEqAogBIBUgF5STIgYgBpSSQwAAyENeDQAgAS0AfkEBRw0CIAEoAoABQawCSQ0CCyABQQA7AXwMAQsCQAJAIAEtAAQiDUEBRw0AIAEtAAZBAUYNAEEAIQoMAQtBASEKAkAgAS0AFCILQQFHDQAgAS0AFkEBRg0AQQAhCgwBCwJAIA0NACABLQAFQQFxDQELIAtBAXMgAS0AFXEhCgsCQAJAIAEtAAwiDEEBRw0AIAEtAA5BAUYNAEEAIQsMAQsCQCABLQAcIgtBAUcNACABLQAeQQFGDQBBACELDAELAkAgDA0AIAEtAA1BAXFFDQBBASELDAELIAtBAXMgAS0AHXEhCwsCQCAKRQ0AIAEoAmRBAkcNAgsCQCALRQ0AIAEoAmRBAUcNAgsCQCABLQAlQQFHDQAgAS0AJEEBRw0CCwJAIAEoAmQiCkUNAAJAAkACQAJAAkACQCAKQQFHDQBBFCELIA1FDQEgAS0ABg0BDAILQRwhCyAMRQ0AIAEtAA5BAUcNAwsgASALaiILLQAAQQFHDQQgCy0AAg0EIApBAUcNAUEUIQogDUUNAyABLQAGDQMLIAEtAAVFDQNBFCEKDAILQRwhCiAMRQ0BIAEtAA4NAQsgAS0ADUEBRw0BQRwhCgsgASAKaiIKLQAAQQFHDQIgCi0AAg0CIAotAAENAgsCQCABKAJoQX5xQQJHDQAgASAGIAEqAqABkiIGIAZDAAAgQpWPIgZDAAAgQpSTOAKgASABIAEoAqQBIAb8AGs2AqQBIAZDAAAAAFsNASABQQM2AmgMAQsgAEMA/v/GQwD+/0YgASoClAEgASoCXJIiBhCCgICAABCDgICAAI8iFfwAOwEAIAEgBiAVkzgCXCAAQwD+/8ZDAP7/RiABKgKYASABKgJgkiIGEIKAgIAAEIOAgIAAjyIV/AA7AQIgASAGIBWTOAJgCyABQgA3ApQBC0EBIQoCQCACLQASIgtBAUcNACABLQAsQQFHDQAgASABKAKkASACLAAEajYCpAELIAAgASgCpAEiAkGBfyACQYF/ShsiDUH/ACANQf8ASBsiDToABCABIAIgDWs2AqQBAkAgASgCaEEBRg0AIAEtAGwNACABKAJ0QQFGIQoLIAAgCjoABSAAIAEoAnRBAkY6AAYCQAJAIAtFDQAgAS0AbCECQQAhAwwBCyABKAK4ASIKQfQDSSECIAogA2pB6AdwIQMLIAEgAzYCuAEgACACOgAHDAELIA8gEnIgE3IhBSABKQIEIhanIQMCQAJAIAEtAABBAUcNACANQQFxDQAgFkIIiCEaIAEpAiQiG0IIiCEcIAEpAhwiHUIIiCEeIAEpAhQiH0IIiCEgIAEpAgwiIUIIiCEiIBZCEIinIQogG0IQiKchCSAdQhCIpyELIB9CEIinIRIgIUIQiKchByAbpyEPIB2nIRMgH6chCCAhpyEjDAELIAsgA3IiA0H/AXFBAEcgC3OtQgGDIRogByABKQIkIhunciIPQf8BcUEARyAHc61CAYMhHCAIIAEpAhwiHadyIgtB/wFxQQBHIAhzrUIBgyEeIAkgASkCFCIfp3IiCEH/AXFBAEcgCXOtQgGDISAgCiABKQIMIiGnciIHQf8BcUEARyAKc61CAYMhIiALIRMgByEjIAMhCiAIIRIgDyEJCyAFIBRyIQUgASAOOgAsIAFBADsBAiABIA06AAEgAUEBOgAAIAxBADYAACABIBE6ADQgDEEDakEANgAAIAEgCa1C/wGDQhCGIBtCgICAeIOEIBxCCIZCgP4Dg4QgD61C/wGDhDcCJCABIB1CgICAeIMgC61C/wGDQhCGhCAeQgiGQoD+A4OEIBOtQv8Bg4Q3AhwgASASrUL/AYNCEIYgH0KAgIB4g4QgIEIIhkKA/gODhCAIrUL/AYOENwIUIAEgIUKAgIB4gyAHrUL/AYNCEIaEICJCCIZCgP4Dg4QgI61C/wGDhDcCDCABIAqtQv8Bg0IQhiAWQoCAgHiDhCAaQgiGQoD+A4OEIAOtQv8Bg4Q3AgQCQEGHAUUNACAQQQBBhwH8CwALIAAgAi0AE0EBcyAFcToACAsgBEEwaiSAgICAAAv/AgEJfUMAAAAAIQUgASoCCCEGIAEqAgAhByAEsyEIIAIqAgAhCQJAAkAgA0MAAAAAX0UNACABQQA2AgggAUEANgIADAELIAggA5UiCowiCxCBgICAACEFIAkhDAJAIApDAAAAAF5FDQAgCSALEISAgIAAjJQgCpUhDAsgASABKgIAIgsgBZQgDJIiDTgCACABIAsgCpQgCZMgBZQgASoCCCAFlCAMkpIiBTgCCCANIAWSIQULIAAgCSAHIAaSkiAFkzgCAEMAAAAAIQUgASoCDCEGIAEqAgQhByACKgIEIQkCQAJAIANDAAAAAF9FDQAgAUEANgIMIAFBADYCBAwBCyAIIAOVIgWMIgoQgYCAgAAhAyAJIQgCQCAFQwAAAABeRQ0AIAkgChCEgICAAIyUIAWVIQgLIAEgASoCBCIKIAOUIAiSIgw4AgQgASAKIAWUIAmTIAOUIAEqAgwgA5QgCJKSIgM4AgwgDCADkiEFCyAAIAkgByAGkpIgBZM4AgQLVgEDfSAAQQA2ArQBIAAqAqwBIQEgACoCsAEhAiAAQgA3AqwBIAAgAiABIAGUIAIgApSSkSIDQwAAoEEQhYCAgAAgA5UiA5Q4ArABIAAgASADlDgCrAELowIBA38CQAJAIAAtAAQiAUEBRw0AIAAtAAZBAUYNAEEAIQEMAQsCQCAALQAUIgJBAUcNACAALQAWQQFGDQBBACEBDAELAkAgAQ0AIAAtAAVBAXFFDQBBASEBDAELIAAtABUgAkEBc3EhAQsCQAJAIAAtAAwiAkEBRw0AIAAtAA5BAUYNAEEAIQIMAQsCQCAALQAcIgNBAUcNACAALQAeQQFGDQBBACECDAELAkAgAg0AIAAtAA1BAXFFDQBBASECDAELIAAtAB0gA0EBc3EhAgsCQAJAIAFFDQAgACgCZEECRg0AQQEhAQwBCwJAIAJFDQBBASEBIAAoAmRBAUcNAQsCQCAALQAlQQFGDQBBACEBDAELIAAtACRBAXMhAQsgAUEBcQtpACAAQgA3AoQBIABBADYCgAEgAEEBOgB+IABBgAI7AXwgAEEANgJ4IAAgATYCdCAAIAAqAkggACoCQJIgACoCWCAAKgJQkpI4ApABIAAgACoCRCAAKgI8kiAAKgJUIAAqAkySkjgCjAEL"), (one) => one.charCodeAt(0));
 // SPDX-License-Identifier: MIT
 // A pretend base: feeds timed input to the real core/ and returns what the
 // computer would see. It knows nothing about the page.
@@ -544,13 +544,15 @@ class Round {
         task.pressed.x -= task.x;
         task.pressed.y -= task.y;
       }
-      if (task.kind === "double") task.pressed.second = this.completesDouble(event);
-    } else if (this.hit && event.ms - this.hit.ms < REPEAT_MS &&
+      if (task.kind === "double") Object.assign(task.pressed, this.completesDouble(event));
+    } else if (this.hit && event.button === this.hit.button &&
+               event.ms - this.hit.ms < REPEAT_MS &&
                distance(event, this.hit) <= this.hit.reach) {
       this.hit.result.repeats += 1;
     } else {
       task.score.misses += 1;
       task.first = null;
+      task.why = null;
     }
   }
 
@@ -564,16 +566,17 @@ class Round {
 
     if (inTime) score.apart = Math.max(score.apart, Math.round(apart));
     if (inTime && apart <= DOUBLE_PIXELS) {
-      score.gap = Math.round(gap);
-      return true;
+      return { second: true, gap: Math.round(gap) };
     }
     const failed = !!first && !first.failed;
     if (failed) {
       score.misses += 1;
       this.task.why = inTime ? "moved" : "late";
+    } else {
+      this.task.why = null;
     }
     this.task.first = { x: event.x, y: event.y, ms: event.ms, failed };
-    return false;
+    return { second: false };
   }
 
   release(event) {
@@ -594,7 +597,9 @@ class Round {
     if (!this.onTarget(event)) {
       task.score.misses += 1;
       task.first = null;
+      task.why = null;
     } else if (task.kind !== "double" || pressed.second) {
+      if (pressed.second) task.score.gap = pressed.gap;
       this.finish(event, slip);
       return;
     }
@@ -607,7 +612,7 @@ class Round {
     score.time = Math.round(event.ms - started);
     score.slip = Math.max(score.slip, Math.round(slip));
     this.results.push(score);
-    this.hit = { x: event.x, y: event.y, reach: size, ms: event.ms, result: score };
+    this.hit = { x: event.x, y: event.y, reach: size, ms: event.ms, button: event.button, result: score };
     this.next(event.ms);
   }
 
@@ -670,6 +675,7 @@ const WAYS = { powerfinger: "PowerFinger", normal: "Normal pointer" };
 
 const runs = []; // finished rounds
 let run = null; // the one going on
+let starting = false; // waiting for the browser to hand over the mouse
 let choosing = null; // the switch waiting for its key
 let saved = true;
 
@@ -730,7 +736,14 @@ for (const button of document.querySelectorAll("[data-switch]")) {
 
 /* ---- Starting and stopping ---- */
 
-const clock = (now = performance.now()) => now - run.began;
+const clock = (now = performance.now()) => Math.max(0, now - run.began);
+
+function setLight(on) {
+  const light = byId("light");
+
+  light.classList.toggle("on", on);
+  light.setAttribute("aria-label", on ? "Drag lock on" : "Drag lock off");
+}
 
 // Asks for the mouse with the computer's acceleration off. Not every browser
 // can do that, and some don't say.
@@ -749,48 +762,57 @@ async function takeMouse() {
 }
 
 async function start(way, practice) {
+  if (run || starting) return;
   const { width, height } = arena.getBoundingClientRect();
   const seed = runs.length + 1;
   let acceleration = "as set on the computer";
 
+  starting = true;
+  choosing = null;
   byId("warning").textContent = "";
   document.activeElement?.blur();
-  if (way === "powerfinger") {
-    try {
-      acceleration = await takeMouse();
-    } catch {
-      byId("warning").textContent = "The browser didn't hand over the mouse. Wait two seconds and try again.";
-      return;
-    }
-    if (acceleration !== "off") {
-      byId("warning").textContent = "This browser may add its own acceleration. Use Chrome or Edge.";
-    }
-  }
-
-  run = {
-    way,
-    practice,
-    acceleration,
-    began: performance.now(),
-    date: new Date().toISOString(),
-    seed,
-    width: Math.round(width),
-    height: Math.round(height),
-    x: width / 2,
-    y: height / 2,
-    round: new Round({ width, height, seed, practice }),
-    path: [], // the normal pointer: [ms, name, x, y]
-    held: new Set(),
-  };
-  if (way === "powerfinger") {
-    run.device = new Device(core, settings());
-    run.shake = dialValue("shake");
-  }
-  byId("results").hidden = true;
-  pointer.toggleAttribute("hidden", way !== "powerfinger");
   setBusy(true);
-  draw();
-  requestAnimationFrame(frame);
+  try {
+    if (way === "powerfinger") {
+      try {
+        acceleration = await takeMouse();
+      } catch {
+        byId("warning").textContent = "The browser didn't hand over the mouse. Wait two seconds and try again.";
+        setBusy(false);
+        return;
+      }
+      if (acceleration !== "off") {
+        byId("warning").textContent = "This browser may add its own acceleration. Use Chrome or Edge.";
+      }
+    }
+
+    run = {
+      way,
+      practice,
+      acceleration,
+      began: performance.now(),
+      date: new Date().toISOString(),
+      seed,
+      width: Math.round(width),
+      height: Math.round(height),
+      x: width / 2,
+      y: height / 2,
+      round: new Round({ width, height, seed, practice }),
+      path: [], // the normal pointer: [ms, name, x, y]
+      held: new Set(),
+    };
+    if (way === "powerfinger") {
+      run.device = new Device(core, settings());
+      run.shake = dialValue("shake");
+    }
+    byId("results").hidden = true;
+    pointer.toggleAttribute("hidden", way !== "powerfinger");
+    setLight(false);
+    draw();
+    requestAnimationFrame(frame);
+  } finally {
+    starting = false;
+  }
 }
 
 function setBusy(busy) {
@@ -804,13 +826,14 @@ function setBusy(busy) {
 }
 
 function stop() {
+  if (!run) return;
   const { round, device, way, practice } = run;
   const finished = run;
 
   run = null;
   if (document.pointerLockElement) document.exitPointerLock();
   pointer.toggleAttribute("hidden", true);
-  byId("light").classList.remove("on");
+  setLight(false);
   if (!practice && round.results.length) {
     runs.push({
       way,
@@ -878,8 +901,9 @@ document.addEventListener("pointermove", (event) => {
 for (const [name, type] of [["mousedown", "down"], ["mouseup", "up"]]) {
   document.addEventListener(name, (event) => {
     const button = BUTTONS[event.button];
+    const outside = !run?.device && !arena.contains(event.target);
 
-    if (!run || !button || (!run.device && type === "down" && !arena.contains(event.target))) return;
+    if (!run || !button || (outside && (type === "down" || run.round.task?.pressed?.button !== button))) return;
     event.preventDefault();
     if (run.device) press(button === "left" ? "mouseLeft" : "mouseRight", type === "down", clock(event.timeStamp));
     else tell(event, type, { button });
@@ -897,9 +921,10 @@ document.addEventListener("wheel", (event) => {
 
 function turnDial([name, amount]) {
   const input = dialInput(name);
+  const before = input.value;
 
   input.value = Number(input.value) + amount;
-  input.dispatchEvent(new Event("input"));
+  if (input.value !== before) input.dispatchEvent(new Event("input"));
   input.parentElement.scrollIntoView({ block: "nearest" });
 }
 
@@ -916,18 +941,22 @@ document.addEventListener("keydown", (event) => {
     showSettings();
     return;
   }
-  if (!run || event.target === byId("notes")) return;
-  const name = Object.keys(keys).find((one) => keys[one] === event.code);
-
+  if (!run) return;
   if (event.code === "Escape") {
     stop();
-  } else if (run.device && name) {
+    return;
+  }
+  if (event.target === byId("notes")) return;
+  const name = Object.keys(keys).find((one) => keys[one] === event.code);
+  const modified = event.ctrlKey || event.metaKey || event.altKey;
+
+  if (run.device && name) {
     event.preventDefault();
     if (!event.repeat) press(name, true, clock(event.timeStamp));
-  } else if (event.code === "KeyN" && !event.repeat) {
+  } else if (!modified && event.code === "KeyN" && !event.repeat) {
     run.round.skip(clock());
     if (run.round.done) stop();
-  } else if (run.device && event.key.toLowerCase() in TURNS) {
+  } else if (!modified && run.device && event.key.toLowerCase() in TURNS) {
     turnDial(TURNS[event.key.toLowerCase()]);
   }
 });
@@ -963,7 +992,7 @@ function frame() {
         run.x = Math.max(0, Math.min(run.width - 1, run.x + event.dx));
         run.y = Math.max(0, Math.min(run.height - 1, run.y + event.dy));
       } else if (event.type === "light") {
-        byId("light").classList.toggle("on", event.on);
+        setLight(event.on);
       }
       handle({ ...event, x: run.x, y: run.y });
       if (!run) return;
@@ -1082,9 +1111,9 @@ function showResults() {
   byId("how").textContent = "";
   byId("say").textContent = runs.length ? "Results so far" : "PowerFinger laptop test";
   if (!runs.length) return;
-  byId("table").innerHTML = `<table><tr><th>Person</th><th>Way</th>
-      ${ROUND.map((kind) => `<th>${names[kind]}</th>`).join("")}
-      <th>Missed</th><th>Repeated</th><th>Dropped</th><th>Slip</th><th>Done</th></tr>
+  byId("table").innerHTML = `<table><tr><th scope="col">Person</th><th scope="col">Way</th>
+      ${ROUND.map((kind) => `<th scope="col">${names[kind]}</th>`).join("")}
+      <th scope="col">Missed</th><th scope="col">Repeated</th><th scope="col">Dropped</th><th scope="col">Slip</th><th scope="col">Done</th></tr>
     ${runs.map((one) => {
       const sum = summarise(one.results);
       const way = [WAYS[one.way], one.steady && `Steady ${one.steady}`, clean(one.using),

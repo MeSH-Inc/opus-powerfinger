@@ -197,13 +197,15 @@ export class Round {
         task.pressed.x -= task.x;
         task.pressed.y -= task.y;
       }
-      if (task.kind === "double") task.pressed.second = this.completesDouble(event);
-    } else if (this.hit && event.ms - this.hit.ms < REPEAT_MS &&
+      if (task.kind === "double") Object.assign(task.pressed, this.completesDouble(event));
+    } else if (this.hit && event.button === this.hit.button &&
+               event.ms - this.hit.ms < REPEAT_MS &&
                distance(event, this.hit) <= this.hit.reach) {
       this.hit.result.repeats += 1;
     } else {
       task.score.misses += 1;
       task.first = null;
+      task.why = null;
     }
   }
 
@@ -217,16 +219,17 @@ export class Round {
 
     if (inTime) score.apart = Math.max(score.apart, Math.round(apart));
     if (inTime && apart <= DOUBLE_PIXELS) {
-      score.gap = Math.round(gap);
-      return true;
+      return { second: true, gap: Math.round(gap) };
     }
     const failed = !!first && !first.failed;
     if (failed) {
       score.misses += 1;
       this.task.why = inTime ? "moved" : "late";
+    } else {
+      this.task.why = null;
     }
     this.task.first = { x: event.x, y: event.y, ms: event.ms, failed };
-    return false;
+    return { second: false };
   }
 
   release(event) {
@@ -247,7 +250,9 @@ export class Round {
     if (!this.onTarget(event)) {
       task.score.misses += 1;
       task.first = null;
+      task.why = null;
     } else if (task.kind !== "double" || pressed.second) {
+      if (pressed.second) task.score.gap = pressed.gap;
       this.finish(event, slip);
       return;
     }
@@ -260,7 +265,7 @@ export class Round {
     score.time = Math.round(event.ms - started);
     score.slip = Math.max(score.slip, Math.round(slip));
     this.results.push(score);
-    this.hit = { x: event.x, y: event.y, reach: size, ms: event.ms, result: score };
+    this.hit = { x: event.x, y: event.y, reach: size, ms: event.ms, button: event.button, result: score };
     this.next(event.ms);
   }
 

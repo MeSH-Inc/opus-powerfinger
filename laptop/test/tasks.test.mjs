@@ -187,6 +187,41 @@ test("two clicks that fail are one miss, and a third can still make a double-cli
   assert.deepEqual([task.score.repeats, round.task.score.misses], [1, 0]);
 });
 
+test("slipping on the second double-click press does not record a gap, and a fresh try clears why", () => {
+  const round = new Round(ROOM);
+  const hand = new Hand(round);
+
+  hand.reach("double");
+  const { task } = round;
+  const at = aim(task);
+  // Fail by moving between clicks, then start a fresh try and verify the old reason clears.
+  twice(hand, 200, 15, at);
+  assert.equal(task.why, "moved");
+  hand.do("move", at, {}, 1000);
+  hand.click(at);
+  assert.equal(task.why, null);
+  // Second press lands in time and within 5 px, then slips off target before release.
+  hand.do("down", at, { button: "left" });
+  hand.do("up", { x: at.x + 40, y: at.y }, { button: "left" });
+  assert.equal(round.task, task);
+  assert.equal(task.first, null);
+  assert.equal(task.score.gap, undefined);
+  assert.equal(task.score.misses, 2);
+  round.skip(hand.ms + 50);
+  assert.equal(round.results.at(-1).gap, undefined);
+});
+
+test("a wrong-button click on a finished spot counts as a miss, not a repeat", () => {
+  const round = new Round(ROOM);
+  const hand = new Hand(round);
+  const first = aim(round.task);
+
+  hand.click(first, "left");
+  hand.click(first, "right");
+  assert.equal(round.results[0].repeats, 0);
+  assert.equal(round.task.score.misses, 1);
+});
+
 test("a dropped box stays where it fell and can be picked up again", () => {
   const round = new Round(ROOM);
   const hand = new Hand(round);

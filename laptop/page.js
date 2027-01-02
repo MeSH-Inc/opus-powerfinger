@@ -22,6 +22,7 @@ const WAYS = { powerfinger: "PowerFinger", normal: "Normal pointer" };
 
 const runs = []; // finished rounds
 let run = null; // the one going on
+let starting = false; // waiting for the browser to hand over the mouse
 let choosing = null; // the switch waiting for its key
 let saved = true;
 
@@ -82,7 +83,14 @@ for (const button of document.querySelectorAll("[data-switch]")) {
 
 /* ---- Starting and stopping ---- */
 
-const clock = (now = performance.now()) => now - run.began;
+const clock = (now = performance.now()) => Math.max(0, now - run.began);
+
+function setLight(on) {
+  const light = byId("light");
+
+  light.classList.toggle("on", on);
+  light.setAttribute("aria-label", on ? "Drag lock on" : "Drag lock off");
+}
 
 // Asks for the mouse with the computer's acceleration off. Not every browser
 // can do that, and some don't say.
@@ -101,48 +109,57 @@ async function takeMouse() {
 }
 
 async function start(way, practice) {
+  if (run || starting) return;
   const { width, height } = arena.getBoundingClientRect();
   const seed = runs.length + 1;
   let acceleration = "as set on the computer";
 
+  starting = true;
+  choosing = null;
   byId("warning").textContent = "";
   document.activeElement?.blur();
-  if (way === "powerfinger") {
-    try {
-      acceleration = await takeMouse();
-    } catch {
-      byId("warning").textContent = "The browser didn't hand over the mouse. Wait two seconds and try again.";
-      return;
-    }
-    if (acceleration !== "off") {
-      byId("warning").textContent = "This browser may add its own acceleration. Use Chrome or Edge.";
-    }
-  }
-
-  run = {
-    way,
-    practice,
-    acceleration,
-    began: performance.now(),
-    date: new Date().toISOString(),
-    seed,
-    width: Math.round(width),
-    height: Math.round(height),
-    x: width / 2,
-    y: height / 2,
-    round: new Round({ width, height, seed, practice }),
-    path: [], // the normal pointer: [ms, name, x, y]
-    held: new Set(),
-  };
-  if (way === "powerfinger") {
-    run.device = new Device(core, settings());
-    run.shake = dialValue("shake");
-  }
-  byId("results").hidden = true;
-  pointer.toggleAttribute("hidden", way !== "powerfinger");
   setBusy(true);
-  draw();
-  requestAnimationFrame(frame);
+  try {
+    if (way === "powerfinger") {
+      try {
+        acceleration = await takeMouse();
+      } catch {
+        byId("warning").textContent = "The browser didn't hand over the mouse. Wait two seconds and try again.";
+        setBusy(false);
+        return;
+      }
+      if (acceleration !== "off") {
+        byId("warning").textContent = "This browser may add its own acceleration. Use Chrome or Edge.";
+      }
+    }
+
+    run = {
+      way,
+      practice,
+      acceleration,
+      began: performance.now(),
+      date: new Date().toISOString(),
+      seed,
+      width: Math.round(width),
+      height: Math.round(height),
+      x: width / 2,
+      y: height / 2,
+      round: new Round({ width, height, seed, practice }),
+      path: [], // the normal pointer: [ms, name, x, y]
+      held: new Set(),
+    };
+    if (way === "powerfinger") {
+      run.device = new Device(core, settings());
+      run.shake = dialValue("shake");
+    }
+    byId("results").hidden = true;
+    pointer.toggleAttribute("hidden", way !== "powerfinger");
+    setLight(false);
+    draw();
+    requestAnimationFrame(frame);
+  } finally {
+    starting = false;
+  }
 }
 
 function setBusy(busy) {
@@ -156,13 +173,14 @@ function setBusy(busy) {
 }
 
 function stop() {
+  if (!run) return;
   const { round, device, way, practice } = run;
   const finished = run;
 
   run = null;
   if (document.pointerLockElement) document.exitPointerLock();
   pointer.toggleAttribute("hidden", true);
-  byId("light").classList.remove("on");
+  setLight(false);
   if (!practice && round.results.length) {
     runs.push({
       way,
@@ -230,8 +248,9 @@ document.addEventListener("pointermove", (event) => {
 for (const [name, type] of [["mousedown", "down"], ["mouseup", "up"]]) {
   document.addEventListener(name, (event) => {
     const button = BUTTONS[event.button];
+    const outside = !run?.device && !arena.contains(event.target);
 
-    if (!run || !button || (!run.device && type === "down" && !arena.contains(event.target))) return;
+    if (!run || !button || (outside && (type === "down" || run.round.task?.pressed?.button !== button))) return;
     event.preventDefault();
     if (run.device) press(button === "left" ? "mouseLeft" : "mouseRight", type === "down", clock(event.timeStamp));
     else tell(event, type, { button });
@@ -249,9 +268,10 @@ document.addEventListener("wheel", (event) => {
 
 function turnDial([name, amount]) {
   const input = dialInput(name);
+  const before = input.value;
 
   input.value = Number(input.value) + amount;
-  input.dispatchEvent(new Event("input"));
+  if (input.value !== before) input.dispatchEvent(new Event("input"));
   input.parentElement.scrollIntoView({ block: "nearest" });
 }
 
@@ -268,18 +288,22 @@ document.addEventListener("keydown", (event) => {
     showSettings();
     return;
   }
-  if (!run || event.target === byId("notes")) return;
-  const name = Object.keys(keys).find((one) => keys[one] === event.code);
-
+  if (!run) return;
   if (event.code === "Escape") {
     stop();
-  } else if (run.device && name) {
+    return;
+  }
+  if (event.target === byId("notes")) return;
+  const name = Object.keys(keys).find((one) => keys[one] === event.code);
+  const modified = event.ctrlKey || event.metaKey || event.altKey;
+
+  if (run.device && name) {
     event.preventDefault();
     if (!event.repeat) press(name, true, clock(event.timeStamp));
-  } else if (event.code === "KeyN" && !event.repeat) {
+  } else if (!modified && event.code === "KeyN" && !event.repeat) {
     run.round.skip(clock());
     if (run.round.done) stop();
-  } else if (run.device && event.key.toLowerCase() in TURNS) {
+  } else if (!modified && run.device && event.key.toLowerCase() in TURNS) {
     turnDial(TURNS[event.key.toLowerCase()]);
   }
 });
@@ -315,7 +339,7 @@ function frame() {
         run.x = Math.max(0, Math.min(run.width - 1, run.x + event.dx));
         run.y = Math.max(0, Math.min(run.height - 1, run.y + event.dy));
       } else if (event.type === "light") {
-        byId("light").classList.toggle("on", event.on);
+        setLight(event.on);
       }
       handle({ ...event, x: run.x, y: run.y });
       if (!run) return;
@@ -434,9 +458,9 @@ function showResults() {
   byId("how").textContent = "";
   byId("say").textContent = runs.length ? "Results so far" : "PowerFinger laptop test";
   if (!runs.length) return;
-  byId("table").innerHTML = `<table><tr><th>Person</th><th>Way</th>
-      ${ROUND.map((kind) => `<th>${names[kind]}</th>`).join("")}
-      <th>Missed</th><th>Repeated</th><th>Dropped</th><th>Slip</th><th>Done</th></tr>
+  byId("table").innerHTML = `<table><tr><th scope="col">Person</th><th scope="col">Way</th>
+      ${ROUND.map((kind) => `<th scope="col">${names[kind]}</th>`).join("")}
+      <th scope="col">Missed</th><th scope="col">Repeated</th><th scope="col">Dropped</th><th scope="col">Slip</th><th scope="col">Done</th></tr>
     ${runs.map((one) => {
       const sum = summarise(one.results);
       const way = [WAYS[one.way], one.steady && `Steady ${one.steady}`, clean(one.using),

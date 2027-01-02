@@ -80,6 +80,7 @@ typedef enum { PF_NO_CLICK, PF_LEFT_CLICK, PF_RIGHT_CLICK } pf_click;
 
 /* Private. Declared here so that the caller can place it without a heap. */
 typedef struct {
+	bool started;
 	bool running;
 	pf_switch contact[PF_CONTACTS];
 	pf_switch mouse_buttons, drag_lock;
